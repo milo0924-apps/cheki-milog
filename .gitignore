@@ -16,6 +16,7 @@ local.properties
 Thumbs.db
 
 # Never commit keystores or personal backup data
+keystore.properties
 *.jks
 *.keystore
 *.chekiroku

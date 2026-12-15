@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -13,8 +15,8 @@ android {
         applicationId = "com.chekilog.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.4.0"
+        versionCode = 6
+        versionName = "1.4.1"
 
         buildConfigField("String", "GITHUB_OWNER", "\"milo0924-apps\"")
         buildConfigField("String", "GITHUB_REPO", "\"cheki-milog\"")
@@ -24,18 +26,29 @@ android {
 
     signingConfigs {
         create("release") {
-            val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
-            if (!keystorePath.isNullOrBlank() && file(keystorePath).exists()) {
-                storeFile = file(keystorePath)
-                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: "android"
-                keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: "androiddebugkey"
-                keyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: "android"
-            } else {
-                val debugCfg = signingConfigs.getByName("debug")
-                storeFile = debugCfg.storeFile
-                storePassword = debugCfg.storePassword
-                keyAlias = debugCfg.keyAlias
-                keyPassword = debugCfg.keyPassword
+            val envKeystore = System.getenv("ANDROID_KEYSTORE_PATH")
+            val localPropsFile = rootProject.file("keystore.properties")
+            when {
+                !envKeystore.isNullOrBlank() && file(envKeystore).exists() -> {
+                    storeFile = file(envKeystore)
+                    storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                    keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                    keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                }
+                localPropsFile.exists() -> {
+                    val props = Properties().apply { localPropsFile.inputStream().use { load(it) } }
+                    storeFile = file(props.getProperty("storeFile"))
+                    storePassword = props.getProperty("storePassword")
+                    keyAlias = props.getProperty("keyAlias")
+                    keyPassword = props.getProperty("keyPassword")
+                }
+                else -> {
+                    val debugCfg = signingConfigs.getByName("debug")
+                    storeFile = debugCfg.storeFile
+                    storePassword = debugCfg.storePassword
+                    keyAlias = debugCfg.keyAlias
+                    keyPassword = debugCfg.keyPassword
+                }
             }
         }
     }
