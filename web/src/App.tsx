@@ -9,6 +9,8 @@ import {
   Plus,
   CheckCircle2,
   X,
+  Cloud,
+  RefreshCw,
 } from 'lucide-react';
 import {
   ChekiAppData,
@@ -25,6 +27,19 @@ import {
 } from './types';
 import { loadAllImageObjectUrls, loadAppData, saveAppData } from './db';
 import { exportCsvBackup, exportZipBackup, importBackupFile } from './backup';
+import {
+  CloudSyncMeta,
+  SyncSessionState,
+  downloadCloudSnapshot,
+  fetchCloudMeta,
+  fetchGoogleUserProfile,
+  getEffectiveGoogleClientId,
+  loadSyncSessionState,
+  requestGoogleToken,
+  saveSyncSessionState,
+  signOutGoogle,
+  uploadCloudSnapshot,
+} from './googleSync';
 import { HomeView } from './views/HomeView';
 import { CalendarView } from './views/CalendarView';
 import { MembersView } from './views/MembersView';
@@ -57,6 +72,24 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [isImporting, setIsImporting] = useState(false);
   const [importSummary, setImportSummary] = useState<ImportSummary | null>(null);
+
+  // Google Cloud Sync state
+  const [syncState, setSyncState] = useState<SyncSessionState>(() => loadSyncSessionState());
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncConflict, setSyncConflict] = useState<{ token: string; cloudMeta: CloudSyncMeta } | null>(null);
+  const autoSyncTimerRef = useRef<number | null>(null);
+  const dataRef = useRef<ChekiAppData>(data);
+  const syncStateRef = useRef<SyncSessionState>(syncState);
+  dataRef.current = data;
+  syncStateRef.current = syncState;
+
+  const updateSyncState = (updater: (prev: SyncSessionState) => SyncSessionState) => {
+    setSyncState((prev) => {
+      const next = updater(prev);
+      saveSyncSessionState(next);
+      return next;
+    });
+  };
 
   // Modals
   const [recordModal, setRecordModal] = useState<{
@@ -98,13 +131,215 @@ export default function App() {
     });
   }, []);
 
-  // Persist on changes
-  const updateData = (updater: (prev: ChekiAppData) => ChekiAppData) => {
+  // Persist on changes + schedule debounced Google Drive auto-sync
+  const updateData = (updater: (prev: ChekiAppData) => ChekiAppData, markModified = true) => {
     setData((prev) => {
       const next = updater(prev);
       saveAppData(next).catch(() => {});
+      if (markModified) {
+        const now = Date.now();
+        updateSyncState((s) => ({ ...s, localUpdatedAt: now }));
+        scheduleAutoUpload();
+      }
       return next;
     });
+  };
+
+  const scheduleAutoUpload = () => {
+    const s = syncStateRef.current;
+    if (!s.user || !s.autoSyncEnabled) return;
+    if (autoSyncTimerRef.current != null) window.clearTimeout(autoSyncTimerRef.current);
+    autoSyncTimerRef.current = window.setTimeout(async () => {
+      const curSync = syncStateRef.current;
+      const clientId = getEffectiveGoogleClientId(curSync.customClientId);
+      if (!curSync.user || !curSync.autoSyncEnabled || !clientId) return;
+      try {
+        setIsSyncing(true);
+        const token = await requestGoogleToken(clientId, true, curSync.user.email);
+        const ts = Date.now();
+        await uploadCloudSnapshot(token, dataRef.current, ts);
+        updateSyncState((prev) => ({ ...prev, lastSyncedAt: ts, localUpdatedAt: ts }));
+      } catch {
+        // Silent fallback if browser blocked background token refresh
+      } finally {
+        setIsSyncing(false);
+      }
+    }, 3500);
+  };
+
+  const runSmartSync = async (token: string, interactive: boolean) => {
+    setIsSyncing(true);
+    try {
+      const cloudMeta = await fetchCloudMeta(token);
+      const curData = dataRef.current;
+      const curSync = syncStateRef.current;
+      const hasLocalData = curData.records.length > 0 || curData.members.length > 0;
+
+      if (!cloudMeta) {
+        if (hasLocalData) {
+          const ts = Date.now();
+          await uploadCloudSnapshot(token, curData, ts);
+          updateSyncState((s) => ({ ...s, lastSyncedAt: ts, localUpdatedAt: ts }));
+          notify('已將本機資料首次備份至 Google 雲端！');
+        } else if (interactive) {
+          notify('Google 雲端目前尚無資料');
+        }
+        return;
+      }
+
+      const localHasUnsyncedChanges = curSync.localUpdatedAt > curSync.lastSyncedAt;
+      const cloudIsNewer = cloudMeta.updatedAt > curSync.lastSyncedAt;
+
+      if (!hasLocalData) {
+        // Empty local device -> automatically pull cloud!
+        const { data: downloaded } = await downloadCloudSnapshot(token, curData, true);
+        await saveAppData(downloaded);
+        const urls = await loadAllImageObjectUrls();
+        setData(downloaded);
+        setImageUrls(urls);
+        updateSyncState((s) => ({ ...s, lastSyncedAt: cloudMeta.updatedAt, localUpdatedAt: cloudMeta.updatedAt }));
+        notify('已從 Google 雲端自動同步您的資料！');
+      } else if (curSync.lastSyncedAt === 0 && hasLocalData) {
+        // First time connecting on a device that already has local data AND cloud also has data -> ask user!
+        setSyncConflict({ token, cloudMeta });
+      } else if (cloudIsNewer && !localHasUnsyncedChanges) {
+        const { data: downloaded } = await downloadCloudSnapshot(token, curData, true);
+        await saveAppData(downloaded);
+        const urls = await loadAllImageObjectUrls();
+        setData(downloaded);
+        setImageUrls(urls);
+        updateSyncState((s) => ({ ...s, lastSyncedAt: cloudMeta.updatedAt, localUpdatedAt: cloudMeta.updatedAt }));
+        notify('已從 Google 雲端自動同步最新資料！');
+      } else if (localHasUnsyncedChanges && !cloudIsNewer) {
+        const ts = Date.now();
+        await uploadCloudSnapshot(token, curData, ts);
+        updateSyncState((s) => ({ ...s, lastSyncedAt: ts, localUpdatedAt: ts }));
+        if (interactive) notify('已將最新變更同步至 Google 雲端！');
+      } else if (cloudIsNewer && localHasUnsyncedChanges) {
+        setSyncConflict({ token, cloudMeta });
+      } else if (interactive) {
+        notify('資料已是最新狀態，無需同步');
+      }
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    const clientId = getEffectiveGoogleClientId(syncStateRef.current.customClientId);
+    if (!clientId) {
+      notify('尚未設定 Google OAuth Web Client ID，請先於設定頁或 Vercel 設定');
+      setTab('settings');
+      return;
+    }
+    setIsSyncing(true);
+    try {
+      const token = await requestGoogleToken(clientId, false, syncStateRef.current.user?.email);
+      const profile = await fetchGoogleUserProfile(token);
+      updateSyncState((s) => ({ ...s, user: profile }));
+      await runSmartSync(token, true);
+    } catch (err: any) {
+      notify(`Google 登入失敗：${err?.message ?? '已取消'}`);
+      setIsSyncing(false);
+    }
+  };
+
+  const handleGoogleSignOut = () => {
+    signOutGoogle();
+    updateSyncState((s) => ({ ...s, user: null, lastSyncedAt: 0 }));
+    notify('已登出 Google 帳號');
+  };
+
+  const handleSyncNow = async () => {
+    const curSync = syncStateRef.current;
+    const clientId = getEffectiveGoogleClientId(curSync.customClientId);
+    if (!curSync.user) {
+      await handleGoogleSignIn();
+      return;
+    }
+    try {
+      setIsSyncing(true);
+      const token = await requestGoogleToken(clientId, false, curSync.user.email);
+      await runSmartSync(token, true);
+    } catch (err: any) {
+      notify(`同步失敗：${err?.message ?? '無法取得授權'}`);
+      setIsSyncing(false);
+    }
+  };
+
+  const handleForceUploadCloud = async () => {
+    const curSync = syncStateRef.current;
+    const clientId = getEffectiveGoogleClientId(curSync.customClientId);
+    try {
+      setIsSyncing(true);
+      const token = await requestGoogleToken(clientId, false, curSync.user?.email);
+      const ts = Date.now();
+      await uploadCloudSnapshot(token, dataRef.current, ts);
+      updateSyncState((s) => ({ ...s, lastSyncedAt: ts, localUpdatedAt: ts }));
+      notify('已強制上傳本機資料覆蓋 Google 雲端！');
+    } catch (err: any) {
+      notify(`上傳失敗：${err?.message ?? '授權錯誤'}`);
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const handleForceDownloadCloud = async () => {
+    const curSync = syncStateRef.current;
+    const clientId = getEffectiveGoogleClientId(curSync.customClientId);
+    try {
+      setIsSyncing(true);
+      const token = await requestGoogleToken(clientId, false, curSync.user?.email);
+      const { data: downloaded, meta } = await downloadCloudSnapshot(token, dataRef.current, true);
+      await saveAppData(downloaded);
+      const urls = await loadAllImageObjectUrls();
+      setData(downloaded);
+      setImageUrls(urls);
+      const ts = meta?.updatedAt ?? Date.now();
+      updateSyncState((s) => ({ ...s, lastSyncedAt: ts, localUpdatedAt: ts }));
+      notify('已從 Google 雲端拉取並還原完整資料！');
+    } catch (err: any) {
+      notify(`下載失敗：${err?.message ?? '雲端尚無資料'}`);
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const resolveSyncConflict = async (mode: 'cloud' | 'local' | 'merge') => {
+    if (!syncConflict) return;
+    const { token, cloudMeta } = syncConflict;
+    setSyncConflict(null);
+    setIsSyncing(true);
+    try {
+      if (mode === 'cloud') {
+        const { data: downloaded } = await downloadCloudSnapshot(token, dataRef.current, true);
+        await saveAppData(downloaded);
+        const urls = await loadAllImageObjectUrls();
+        setData(downloaded);
+        setImageUrls(urls);
+        updateSyncState((s) => ({ ...s, lastSyncedAt: cloudMeta.updatedAt, localUpdatedAt: cloudMeta.updatedAt }));
+        notify('已採用 Google 雲端資料覆蓋本機！');
+      } else if (mode === 'local') {
+        const ts = Date.now();
+        await uploadCloudSnapshot(token, dataRef.current, ts);
+        updateSyncState((s) => ({ ...s, lastSyncedAt: ts, localUpdatedAt: ts }));
+        notify('已上傳本機資料覆蓋 Google 雲端！');
+      } else {
+        const { data: merged } = await downloadCloudSnapshot(token, dataRef.current, false);
+        await saveAppData(merged);
+        const urls = await loadAllImageObjectUrls();
+        setData(merged);
+        setImageUrls(urls);
+        const ts = Date.now();
+        await uploadCloudSnapshot(token, merged, ts);
+        updateSyncState((s) => ({ ...s, lastSyncedAt: ts, localUpdatedAt: ts }));
+        notify('已合併兩邊資料並同步至 Google 雲端！');
+      }
+    } catch (err: any) {
+      notify(`同步失敗：${err?.message}`);
+    } finally {
+      setIsSyncing(false);
+    }
   };
 
   // Apply Oshi Theme Color & Dark Mode
@@ -402,12 +637,28 @@ export default function App() {
             <Camera className="w-5 h-5 accent-text lg:hidden" />
             <h1 className="text-lg sm:text-xl font-black tracking-tight">{activeNav.title}</h1>
           </div>
-          <button
-            onClick={() => setRecordModal({ open: true, initialDay: todayEpochDay() })}
-            className="lg:hidden inline-flex items-center gap-1 px-3.5 py-2 rounded-xl accent-bg text-white text-xs font-bold shadow-xs"
-          >
-            <Plus className="w-4 h-4" /> 新增紀錄
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => (syncState.user ? handleSyncNow() : setTab('settings'))}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-[#181a24] border border-slate-200 dark:border-slate-800 text-xs font-bold hover:opacity-85"
+              title={syncState.user ? `已登入 ${syncState.user.email}，點擊立即同步` : '登入 Google 自動同步'}
+            >
+              {isSyncing ? (
+                <RefreshCw className="w-3.5 h-3.5 accent-text animate-spin" />
+              ) : (
+                <Cloud className={`w-3.5 h-3.5 ${syncState.user ? 'text-emerald-500' : 'text-slate-400'}`} />
+              )}
+              <span className="hidden sm:inline">
+                {isSyncing ? '同步中...' : syncState.user ? 'Google 已同步' : 'Google 同步'}
+              </span>
+            </button>
+            <button
+              onClick={() => setRecordModal({ open: true, initialDay: todayEpochDay() })}
+              className="lg:hidden inline-flex items-center gap-1 px-3.5 py-2 rounded-xl accent-bg text-white text-xs font-bold shadow-xs"
+            >
+              <Plus className="w-4 h-4" /> 新增紀錄
+            </button>
+          </div>
         </header>
 
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-4">
@@ -516,6 +767,18 @@ export default function App() {
           {tab === 'settings' && (
             <SettingsView
               data={data}
+              syncState={syncState}
+              isSyncing={isSyncing}
+              onGoogleSignIn={handleGoogleSignIn}
+              onGoogleSignOut={handleGoogleSignOut}
+              onSyncNow={handleSyncNow}
+              onForceUploadCloud={handleForceUploadCloud}
+              onForceDownloadCloud={handleForceDownloadCloud}
+              onToggleAutoSync={(enabled) => updateSyncState((s) => ({ ...s, autoSyncEnabled: enabled }))}
+              onSaveCustomClientId={(cid) => {
+                updateSyncState((s) => ({ ...s, customClientId: cid }));
+                notify('已儲存 Google OAuth Client ID');
+              }}
               onUpdateSettings={(patch) => updateData((p) => ({ ...p, settings: { ...p.settings, ...patch } }))}
               onExportZip={() => {
                 exportZipBackup(data)
@@ -751,6 +1014,54 @@ export default function App() {
             >
               開始使用
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Sync Conflict Resolution Modal */}
+      {syncConflict && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#181a24] w-full max-w-md rounded-3xl p-6 shadow-2xl space-y-4">
+            <div className="flex items-center gap-2 font-extrabold text-lg">
+              <Cloud className="w-6 h-6 accent-text" /> 偵測到本機與 Google 雲端皆有資料
+            </div>
+            <div className="text-xs text-slate-500 space-y-1 bg-slate-100 dark:bg-slate-800/70 p-3 rounded-2xl">
+              <div>
+                <strong>Google 雲端：</strong>
+                {syncConflict.cloudMeta.recordCount} 筆紀錄 · {syncConflict.cloudMeta.memberCount} 位成員（來源：
+                {syncConflict.cloudMeta.device}，{new Date(syncConflict.cloudMeta.updatedAt).toLocaleString('zh-Hant')}）
+              </div>
+              <div>
+                <strong>目前瀏覽器：</strong>
+                {data.records.length} 筆紀錄 · {data.members.length} 位成員
+              </div>
+            </div>
+            <div className="space-y-2">
+              <button
+                onClick={() => resolveSyncConflict('cloud')}
+                className="w-full py-2.5 rounded-2xl accent-bg text-white font-bold text-sm"
+              >
+                下載雲端資料（覆蓋本機）
+              </button>
+              <button
+                onClick={() => resolveSyncConflict('merge')}
+                className="w-full py-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 font-bold text-sm"
+              >
+                合併兩邊資料並同步（不遺失）
+              </button>
+              <button
+                onClick={() => resolveSyncConflict('local')}
+                className="w-full py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 font-bold text-sm"
+              >
+                上傳本機資料（覆蓋雲端）
+              </button>
+              <button
+                onClick={() => setSyncConflict(null)}
+                className="w-full py-2 text-xs text-slate-400 font-semibold"
+              >
+                稍後決定
+              </button>
+            </div>
           </div>
         </div>
       )}

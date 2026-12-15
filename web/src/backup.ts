@@ -762,7 +762,7 @@ function mergeAppData(base: ChekiAppData, inc: ChekiAppData): ChekiAppData {
   };
 }
 
-export async function exportZipBackup(data: ChekiAppData): Promise<void> {
+export async function buildZipBackupBlob(data: ChekiAppData): Promise<Blob> {
   const zip = new JSZip();
   const root = {
     format: 'chekilog',
@@ -798,7 +798,11 @@ export async function exportZipBackup(data: ChekiAppData): Promise<void> {
     }
   }
 
-  const outBlob = await zip.generateAsync({ type: 'blob' });
+  return zip.generateAsync({ type: 'blob' });
+}
+
+export async function exportZipBackup(data: ChekiAppData): Promise<void> {
+  const outBlob = await buildZipBackupBlob(data);
   const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   triggerDownload(outBlob, `Cheki_miLog_backup_${stamp}.zip`);
 }

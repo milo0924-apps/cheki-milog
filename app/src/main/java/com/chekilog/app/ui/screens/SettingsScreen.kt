@@ -31,6 +31,9 @@ import com.chekilog.app.data.OshiColorOption
 import com.chekilog.app.ui.ChekiUiState
 import com.chekilog.app.ui.ChekiViewModel
 import com.chekilog.app.ui.components.FormatUtils
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun SettingsScreen(
@@ -38,7 +41,8 @@ fun SettingsScreen(
     viewModel: ChekiViewModel,
     onPickImportFile: (replaceExisting: Boolean) -> Unit,
     onSaveZipBackup: () -> Unit,
-    onSaveCsvBackup: () -> Unit
+    onSaveCsvBackup: () -> Unit,
+    onGoogleSignIn: () -> Unit
 ) {
     val context = LocalContext.current
     var editingCategory by remember { mutableStateOf<CategoryEntity?>(null) }
@@ -52,6 +56,110 @@ fun SettingsScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // 0. Google Account & Google Drive Auto-Sync Section
+        item {
+            val cloud = state.cloudSync
+            val timeFmt = remember { SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()) }
+            SettingsCard(title = "Google 帳號自動同步（Google Drive）", icon = Icons.Default.CloudSync) {
+                Text(
+                    "登入 Google 帳號後，自動將全部紀錄、頭像、照片與設定加密儲存在您個人的 Google Drive 隱藏專屬空間，與網頁版（cheki-milog.vercel.app）自動雙向同步，終身免費！",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                if (!cloud.isSignedIn) {
+                    Button(
+                        onClick = onGoogleSignIn,
+                        enabled = !cloud.isSyncing,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.Cloud, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("以 Google 帳號登入並開啟自動同步", fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(cloud.accountName ?: "Google 使用者", fontWeight = FontWeight.Bold)
+                                Text(
+                                    cloud.accountEmail.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = if (state.settings.lastSyncedAt > 0L) {
+                                        "上次同步：${timeFmt.format(Date(state.settings.lastSyncedAt))}"
+                                    } else "尚未同步",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            TextButton(onClick = { viewModel.signOutGoogle() }) {
+                                Text("登出", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("每次變更後自動背景同步", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Switch(
+                            checked = state.settings.autoSyncEnabled,
+                            onCheckedChange = { viewModel.prefs.setAutoSyncEnabled(it) }
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { viewModel.syncNow(interactive = true) },
+                            enabled = !cloud.isSyncing,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            if (cloud.isSyncing) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                            } else {
+                                Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
+                            Spacer(Modifier.width(4.dp))
+                            Text("立即同步", fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.forceUploadToCloud() },
+                            enabled = !cloud.isSyncing,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("上傳覆蓋")
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.forceDownloadFromCloud() },
+                            enabled = !cloud.isSyncing,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("雲端還原")
+                        }
+                    }
+                }
+            }
+        }
+
         // 1. Dedicated Local Backup & Restore (ZIP + CSV + Chekiroku!)
         item {
             SettingsCard(title = "資料備份與還原（支援重新匯入）", icon = Icons.Default.Backup) {

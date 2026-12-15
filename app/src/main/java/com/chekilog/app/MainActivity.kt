@@ -20,12 +20,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.chekilog.app.data.ChekiRecordEntity
 import com.chekilog.app.data.DailyExpenseEntity
+import com.chekilog.app.sync.GoogleDriveSyncManager
 import com.chekilog.app.ui.ChekiViewModel
 import com.chekilog.app.ui.components.FullscreenPhotoDialog
 import com.chekilog.app.ui.screens.*
 import com.chekilog.app.ui.theme.ChekiLogTheme
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.common.api.ApiException
+import androidx.compose.ui.platform.LocalContext
+import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.util.Date
+import java.util.Locale
 
 private enum class MainTab(val label: String, val icon: ImageVector) {
     HOME("紀錄", Icons.Default.AutoAwesomeMosaic),
@@ -86,10 +93,31 @@ private fun ChekiLogRoot(viewModel: ChekiViewModel) {
     var previewPhotoPath by remember { mutableStateOf<String?>(null) }
     var pendingReplaceFlag by remember { mutableStateOf(true) }
 
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(Unit) {
         viewModel.checkUpdateOnStartup()
+        viewModel.syncOnStartup()
+    }
+
+    val googleSignInLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
+        try {
+            val account = task.getResult(ApiException::class.java)
+            if (account != null) {
+                viewModel.onGoogleSignInAccount(account)
+            }
+        } catch (e: ApiException) {
+            viewModel.showMessage("Google 登入未完成 (代碼 ${e.statusCode})，請確認已完成 Google Cloud OAuth 設定")
+        }
+    }
+
+    fun launchGoogleSignIn() {
+        val intent = GoogleDriveSyncManager.buildSignInClient(context).signInIntent
+        googleSignInLauncher.launch(intent)
     }
 
     LaunchedEffect(state.snackbarMessage) {
@@ -158,6 +186,27 @@ private fun ChekiLogRoot(viewModel: ChekiViewModel) {
                             },
                             fontWeight = FontWeight.Bold
                         )
+                    }
+                },
+                actions = {
+                    IconButton(
+                        onClick = {
+                            if (state.cloudSync.isSignedIn) {
+                                viewModel.syncNow(interactive = true)
+                            } else {
+                                currentTab = MainTab.SETTINGS
+                            }
+                        }
+                    ) {
+                        if (state.cloudSync.isSyncing) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(
+                                imageVector = if (state.cloudSync.isSignedIn) Icons.Default.CloudDone else Icons.Default.CloudOff,
+                                contentDescription = "Google 同步",
+                                tint = if (state.cloudSync.isSignedIn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -276,7 +325,8 @@ private fun ChekiLogRoot(viewModel: ChekiViewModel) {
                     viewModel = viewModel,
                     onPickImportFile = { replace -> launchImportPicker(replace) },
                     onSaveZipBackup = { launchSaveZipBackup() },
-                    onSaveCsvBackup = { launchSaveCsvBackup() }
+                    onSaveCsvBackup = { launchSaveCsvBackup() },
+                    onGoogleSignIn = { launchGoogleSignIn() }
                 )
             }
         }
@@ -510,6 +560,45 @@ private fun ChekiLogRoot(viewModel: ChekiViewModel) {
                         Text("稍後再說")
                     }
                 }
+            }
+        )
+    }
+
+    // Google Drive Cloud Sync Conflict Dialog
+    state.cloudSync.conflictMeta?.let { meta ->
+        val timeFmt = remember { SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()) }
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissSyncConflict() },
+            icon = { Icon(Icons.Default.CloudSync, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+            title = { Text("偵測到本機與 Google 雲端皆有資料") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Google 雲端：${meta.recordCount} 筆紀錄 · ${meta.memberCount} 位成員（來源：${meta.device}，${timeFmt.format(Date(meta.updatedAt))}）",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        "目前手機：${state.records.size} 筆紀錄 · ${state.members.size} 位成員",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Button(
+                        onClick = { viewModel.resolveSyncConflict("cloud") },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("下載雲端資料（覆蓋本機）") }
+                    FilledTonalButton(
+                        onClick = { viewModel.resolveSyncConflict("merge") },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("合併兩邊資料並同步（不遺失）") }
+                    OutlinedButton(
+                        onClick = { viewModel.resolveSyncConflict("local") },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("上傳本機資料（覆蓋雲端）") }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { viewModel.dismissSyncConflict() }) { Text("稍後決定") }
             }
         )
     }

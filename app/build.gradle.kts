@@ -15,8 +15,8 @@ android {
         applicationId = "com.chekilog.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.4.1"
+        versionCode = 7
+        versionName = "1.5.0"
 
         buildConfigField("String", "GITHUB_OWNER", "\"milo0924-apps\"")
         buildConfigField("String", "GITHUB_REPO", "\"cheki-milog\"")
@@ -110,6 +110,9 @@ dependencies {
 
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    // Google Sign-In & OAuth2 token for Google Drive appDataFolder sync
+    implementation("com.google.android.gms:play-services-auth:21.3.0")
 
     // Testing
     testImplementation("junit:junit:4.13.2")

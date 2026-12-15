@@ -13,11 +13,26 @@ import {
   Plus,
   X,
   Check,
+  Cloud,
+  RefreshCw,
+  LogOut,
+  CloudUpload,
+  CloudDownload,
 } from 'lucide-react';
 import { ChekiAppData, OSHI_COLORS, formatMoney } from '../types';
+import { SyncSessionState, getEffectiveGoogleClientId } from '../googleSync';
 
 export const SettingsView: React.FC<{
   data: ChekiAppData;
+  syncState: SyncSessionState;
+  isSyncing: boolean;
+  onGoogleSignIn: () => void;
+  onGoogleSignOut: () => void;
+  onSyncNow: () => void;
+  onForceUploadCloud: () => void;
+  onForceDownloadCloud: () => void;
+  onToggleAutoSync: (enabled: boolean) => void;
+  onSaveCustomClientId: (clientId: string) => void;
   onUpdateSettings: (patch: Partial<ChekiAppData['settings']>) => void;
   onExportZip: () => void;
   onExportCsv: () => void;
@@ -28,6 +43,15 @@ export const SettingsView: React.FC<{
   onDeleteHall: (id: number) => void;
 }> = ({
   data,
+  syncState,
+  isSyncing,
+  onGoogleSignIn,
+  onGoogleSignOut,
+  onSyncNow,
+  onForceUploadCloud,
+  onForceDownloadCloud,
+  onToggleAutoSync,
+  onSaveCustomClientId,
   onUpdateSettings,
   onExportZip,
   onExportCsv,
@@ -40,6 +64,9 @@ export const SettingsView: React.FC<{
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [importReplace, setImportReplace] = useState(true);
   const [latestApk, setLatestApk] = useState<{ tag: string; url: string } | null>(null);
+  const [showClientIdInput, setShowClientIdInput] = useState(false);
+  const [clientIdDraft, setClientIdDraft] = useState(syncState.customClientId);
+  const effectiveClientId = getEffectiveGoogleClientId(syncState.customClientId);
 
   useEffect(() => {
     fetch('https://api.github.com/repos/milo0924-apps/cheki-milog/releases/latest', {
@@ -74,6 +101,134 @@ export const SettingsView: React.FC<{
           e.target.value = '';
         }}
       />
+
+      {/* 0. Google Account Cloud Auto-Sync */}
+      <section className="rounded-3xl p-5 bg-white dark:bg-[#181a24] border border-slate-200/70 dark:border-slate-800 space-y-3.5">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2 font-bold text-base">
+            <Cloud className="w-5 h-5 accent-text" /> Google 帳號自動同步（Google Drive 專屬空間）
+          </div>
+          {syncState.user && (
+            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+              {isSyncing ? '同步中...' : '已連線'}
+            </span>
+          )}
+        </div>
+
+        <p className="text-xs text-slate-500 leading-relaxed">
+          登入同一個 Google 帳號後，所有紀錄、頭像、照片與設定會加密儲存在您個人的 Google Drive
+          隱藏專屬空間（appDataFolder），在 Android 手機版與網頁版之間自動雙向同步，終身免費且 100% 私密！
+        </p>
+
+        {!syncState.user ? (
+          <div className="space-y-2.5">
+            <button
+              onClick={onGoogleSignIn}
+              disabled={isSyncing}
+              className="w-full py-3 rounded-2xl accent-bg text-white font-bold text-sm inline-flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              <Cloud className="w-4 h-4" />
+              {isSyncing ? '登入中...' : '以 Google 帳號登入並開啟自動同步'}
+            </button>
+            {!effectiveClientId && (
+              <div className="text-xs text-amber-600 dark:text-amber-400 bg-amber-500/10 px-3 py-2 rounded-xl">
+                尚未設定 Google OAuth Web Client ID，請點擊下方填寫或於 Vercel 環境變數設定{' '}
+                <code>VITE_GOOGLE_CLIENT_ID</code>。
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex items-center gap-3 p-3 rounded-2xl bg-slate-100/80 dark:bg-slate-800/70">
+              {syncState.user.picture ? (
+                <img src={syncState.user.picture} alt="" className="w-10 h-10 rounded-full object-cover" />
+              ) : (
+                <div className="w-10 h-10 rounded-full accent-bg text-white flex items-center justify-center font-bold">
+                  {syncState.user.name.slice(0, 1)}
+                </div>
+              )}
+              <div className="flex-1 min-w-0">
+                <div className="font-bold text-sm truncate">{syncState.user.name}</div>
+                <div className="text-xs text-slate-500 truncate">{syncState.user.email}</div>
+                <div className="text-[11px] text-slate-400 mt-0.5">
+                  上次同步：
+                  {syncState.lastSyncedAt > 0
+                    ? new Date(syncState.lastSyncedAt).toLocaleString('zh-Hant')
+                    : '尚未同步'}
+                </div>
+              </div>
+              <button
+                onClick={onGoogleSignOut}
+                title="登出 Google"
+                className="p-2 rounded-xl text-slate-500 hover:text-rose-500 hover:bg-rose-500/10"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
+
+            <label className="flex items-center justify-between text-sm px-1 cursor-pointer">
+              <span className="font-semibold">每次變更後自動背景同步</span>
+              <input
+                type="checkbox"
+                checked={syncState.autoSyncEnabled}
+                onChange={(e) => onToggleAutoSync(e.target.checked)}
+                className="w-5 h-5 accent-pink-500"
+              />
+            </label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <button
+                onClick={onSyncNow}
+                disabled={isSyncing}
+                className="py-2.5 rounded-xl accent-bg text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+              >
+                <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} /> 立即同步
+              </button>
+              <button
+                onClick={onForceUploadCloud}
+                disabled={isSyncing}
+                className="py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold text-xs inline-flex items-center justify-center gap-1.5 hover:opacity-85 disabled:opacity-50"
+              >
+                <CloudUpload className="w-4 h-4" /> 上傳覆蓋雲端
+              </button>
+              <button
+                onClick={onForceDownloadCloud}
+                disabled={isSyncing}
+                className="py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold text-xs inline-flex items-center justify-center gap-1.5 hover:opacity-85 disabled:opacity-50"
+              >
+                <CloudDownload className="w-4 h-4" /> 從雲端拉取
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div>
+          <button
+            type="button"
+            onClick={() => setShowClientIdInput((v) => !v)}
+            className="text-[11px] font-semibold text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+          >
+            {showClientIdInput ? '收起' : '進階：自訂 Google OAuth Web Client ID'}
+          </button>
+          {showClientIdInput && (
+            <div className="mt-2 flex gap-2">
+              <input
+                value={clientIdDraft}
+                onChange={(e) => setClientIdDraft(e.target.value)}
+                placeholder="xxxxx.apps.googleusercontent.com"
+                className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-1.5 text-xs"
+              />
+              <button
+                type="button"
+                onClick={() => onSaveCustomClientId(clientIdDraft.trim())}
+                className="px-3 py-1.5 rounded-xl accent-bg text-white text-xs font-bold"
+              >
+                儲存
+              </button>
+            </div>
+          )}
+        </div>
+      </section>
 
       {/* 1. Backup & Two-Way Sync with Android */}
       <section className="rounded-3xl p-5 bg-white dark:bg-[#181a24] border border-slate-200/70 dark:border-slate-800 space-y-3">
@@ -326,7 +481,7 @@ export const SettingsView: React.FC<{
         </div>
 
         <p className="text-xs text-slate-500">
-          Cheki miLog Web v1.4.1 · 純瀏覽器本機儲存（IndexedDB）· 無廣告 · 完整支援 Android 版雙向備份同步與 Chekiroku 轉移
+          Cheki miLog Web v1.5.0 · 純瀏覽器本機儲存（IndexedDB）＋ Google Drive 專屬自動同步 · 無廣告
         </p>
 
         <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">

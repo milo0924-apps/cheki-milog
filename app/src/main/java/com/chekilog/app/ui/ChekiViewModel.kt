@@ -7,16 +7,31 @@ import androidx.lifecycle.viewModelScope
 import com.chekilog.app.ChekiLogApp
 import com.chekilog.app.data.*
 import com.chekilog.app.share.ShareCardRenderer
+import com.chekilog.app.sync.CloudSyncMeta
+import com.chekilog.app.sync.GoogleDriveSyncManager
 import com.chekilog.app.transfer.BackupManager
 import com.chekilog.app.transfer.ImportSummary
 import com.chekilog.app.update.AppUpdater
 import com.chekilog.app.update.ReleaseInfo
 import com.chekilog.app.update.UpdateCheckResult
+import com.google.android.gms.auth.api.signin.GoogleSignInAccount
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.io.File
 import java.time.LocalDate
 import java.time.YearMonth
+
+data class CloudSyncUiState(
+    val accountEmail: String? = null,
+    val accountName: String? = null,
+    val accountPhotoUrl: String? = null,
+    val isSyncing: Boolean = false,
+    val conflictMeta: CloudSyncMeta? = null
+) {
+    val isSignedIn: Boolean get() = !accountEmail.isNullOrBlank()
+}
 
 data class UpdateUiState(
     val isChecking: Boolean = false,
@@ -42,7 +57,8 @@ data class ChekiUiState(
     val lastImportSummary: ImportSummary? = null,
     val pendingExternalImportUri: Uri? = null,
     val snackbarMessage: String? = null,
-    val updateState: UpdateUiState = UpdateUiState()
+    val updateState: UpdateUiState = UpdateUiState(),
+    val cloudSync: CloudSyncUiState = CloudSyncUiState()
 ) {
     val groupMap: Map<Long, GroupEntity> get() = groups.associateBy { it.id }
     val memberMap: Map<Long, MemberEntity> get() = members.associateBy { it.id }
@@ -98,7 +114,19 @@ class ChekiViewModel(application: Application) : AndroidViewModel(application) {
     private val _pendingExternalImportUri = MutableStateFlow<Uri?>(null)
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     private val _updateState = MutableStateFlow(UpdateUiState())
+    private val _cloudSync = MutableStateFlow(loadInitialCloudState())
     private var startupUpdateChecked = false
+    private var startupSyncChecked = false
+    private var autoSyncJob: Job? = null
+
+    private fun loadInitialCloudState(): CloudSyncUiState {
+        val acct = GoogleDriveSyncManager.getSignedInAccount(app)
+        return CloudSyncUiState(
+            accountEmail = acct?.email,
+            accountName = acct?.displayName ?: acct?.email,
+            accountPhotoUrl = acct?.photoUrl?.toString()
+        )
+    }
 
     private val dbFlow = combine(
         dao.observeGroups(),
@@ -125,9 +153,9 @@ class ChekiViewModel(application: Application) : AndroidViewModel(application) {
         _lastImportSummary,
         _pendingExternalImportUri,
         _snackbarMessage,
-        _updateState
-    ) { importing, summary, extUri, snack, upd ->
-        TransientUi(importing, summary, extUri, snack, upd)
+        combine(_updateState, _cloudSync) { u, c -> Pair(u, c) }
+    ) { importing, summary, extUri, snack, uc ->
+        TransientUi(importing, summary, extUri, snack, uc.first, uc.second)
     }
 
     val uiState: StateFlow<ChekiUiState> = combine(
@@ -150,7 +178,8 @@ class ChekiViewModel(application: Application) : AndroidViewModel(application) {
             lastImportSummary = tr.lastImportSummary,
             pendingExternalImportUri = tr.pendingExternalImportUri,
             snackbarMessage = tr.snackbarMessage,
-            updateState = tr.updateState
+            updateState = tr.updateState,
+            cloudSync = tr.cloudSync
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ChekiUiState())
 
@@ -175,7 +204,8 @@ class ChekiViewModel(application: Application) : AndroidViewModel(application) {
         val lastImportSummary: ImportSummary?,
         val pendingExternalImportUri: Uri?,
         val snackbarMessage: String?,
-        val updateState: UpdateUiState
+        val updateState: UpdateUiState,
+        val cloudSync: CloudSyncUiState
     )
 
     fun showMessage(msg: String) {
@@ -262,6 +292,7 @@ class ChekiViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             showMessage(if (existingId != null) "已更新拍立得紀錄" else "已新增拍立得紀錄")
+            markLocalModifiedAndScheduleSync()
         }
     }
 
@@ -269,6 +300,7 @@ class ChekiViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             dao.deleteRecord(record)
             showMessage("已刪除紀錄")
+            markLocalModifiedAndScheduleSync()
         }
     }
 
@@ -298,6 +330,7 @@ class ChekiViewModel(application: Application) : AndroidViewModel(application) {
                 dao.insertDailyExpense(entity)
                 showMessage("已記下門票／過數紀錄")
             }
+            markLocalModifiedAndScheduleSync()
         }
     }
 
@@ -305,6 +338,7 @@ class ChekiViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             dao.deleteDailyExpense(expense)
             showMessage("已刪除門票／過數紀錄")
+            markLocalModifiedAndScheduleSync()
         }
     }
 
@@ -371,6 +405,7 @@ class ChekiViewModel(application: Application) : AndroidViewModel(application) {
                 dao.insertMember(member.copy(sortOrder = nextOrder))
                 showMessage("已新增成員「${member.name}」")
             }
+            markLocalModifiedAndScheduleSync()
         }
     }
 
@@ -379,6 +414,7 @@ class ChekiViewModel(application: Application) : AndroidViewModel(application) {
             val nextFav = !member.isFavorite
             val nextOrder = if (nextFav) (uiState.value.members.filter { it.isFavorite }.maxOfOrNull { it.favoriteOrder } ?: -1) + 1 else 0
             dao.updateMember(member.copy(isFavorite = nextFav, favoriteOrder = nextOrder))
+            markLocalModifiedAndScheduleSync()
         }
     }
 
@@ -390,6 +426,7 @@ class ChekiViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (updated.isNotEmpty()) {
                 dao.updateMembers(updated)
+                markLocalModifiedAndScheduleSync()
             }
         }
     }
@@ -399,6 +436,7 @@ class ChekiViewModel(application: Application) : AndroidViewModel(application) {
             dao.deleteRecordsForMember(member.id)
             dao.deleteMember(member)
             showMessage("已刪除成員「${member.name}」及其紀錄")
+            markLocalModifiedAndScheduleSync()
         }
     }
 
@@ -600,5 +638,207 @@ class ChekiViewModel(application: Application) : AndroidViewModel(application) {
     fun dismissUpdateDialog() {
         if (_updateState.value.isDownloading) return
         _updateState.value = UpdateUiState()
+    }
+
+    // --- Google Account & Google Drive appDataFolder Auto-Sync ---
+    private suspend fun <T> withValidDriveToken(block: suspend (String) -> T): T {
+        val account = GoogleDriveSyncManager.getSignedInAccount(app)
+            ?: throw IllegalStateException("請先登入 Google 帳號")
+        val token = GoogleDriveSyncManager.fetchAccessToken(app, account)
+        return try {
+            block(token)
+        } catch (e: Exception) {
+            if (e.message?.contains("401") == true) {
+                GoogleDriveSyncManager.invalidateToken(app, token)
+                val freshToken = GoogleDriveSyncManager.fetchAccessToken(app, account)
+                block(freshToken)
+            } else {
+                throw e
+            }
+        }
+    }
+
+    fun onGoogleSignInAccount(account: GoogleSignInAccount) {
+        _cloudSync.value = CloudSyncUiState(
+            accountEmail = account.email,
+            accountName = account.displayName ?: account.email,
+            accountPhotoUrl = account.photoUrl?.toString(),
+            isSyncing = false,
+            conflictMeta = null
+        )
+        syncNow(interactive = true)
+    }
+
+    fun signOutGoogle() {
+        autoSyncJob?.cancel()
+        GoogleDriveSyncManager.buildSignInClient(app).signOut()
+        prefs.setSyncTimestamps(lastSyncedAt = 0L)
+        _cloudSync.value = CloudSyncUiState()
+        showMessage("已登出 Google 帳號")
+    }
+
+    fun syncOnStartup() {
+        if (startupSyncChecked) return
+        startupSyncChecked = true
+        if (!prefs.settings.value.autoSyncEnabled) return
+        if (GoogleDriveSyncManager.getSignedInAccount(app) == null) return
+        syncNow(interactive = false)
+    }
+
+    private fun markLocalModifiedAndScheduleSync() {
+        val now = System.currentTimeMillis()
+        prefs.setSyncTimestamps(localUpdatedAt = now)
+        if (!prefs.settings.value.autoSyncEnabled) return
+        if (GoogleDriveSyncManager.getSignedInAccount(app) == null) return
+        autoSyncJob?.cancel()
+        autoSyncJob = viewModelScope.launch {
+            delay(4000L)
+            if (_cloudSync.value.isSyncing) return@launch
+            _cloudSync.value = _cloudSync.value.copy(isSyncing = true)
+            runCatching {
+                withValidDriveToken { token ->
+                    val ts = System.currentTimeMillis()
+                    GoogleDriveSyncManager.uploadCloudSnapshot(app, dao, prefs, token, ts)
+                    prefs.setSyncTimestamps(lastSyncedAt = ts, localUpdatedAt = ts)
+                }
+            }
+            _cloudSync.value = _cloudSync.value.copy(isSyncing = false)
+        }
+    }
+
+    fun syncNow(interactive: Boolean) {
+        if (_cloudSync.value.isSyncing) return
+        viewModelScope.launch {
+            _cloudSync.value = _cloudSync.value.copy(isSyncing = true)
+            runCatching {
+                withValidDriveToken { token ->
+                    val cloudMeta = GoogleDriveSyncManager.fetchCloudMeta(token)
+                    val localRecordCount = dao.getAllRecords().size
+                    val localMemberCount = dao.getAllMembers().size
+                    val hasLocal = localRecordCount > 0 || localMemberCount > 0
+                    val s = prefs.settings.value
+
+                    if (cloudMeta == null) {
+                        if (hasLocal) {
+                            val ts = System.currentTimeMillis()
+                            GoogleDriveSyncManager.uploadCloudSnapshot(app, dao, prefs, token, ts)
+                            prefs.setSyncTimestamps(lastSyncedAt = ts, localUpdatedAt = ts)
+                            if (interactive) showMessage("已將本機資料首次備份至 Google 雲端！")
+                        } else if (interactive) {
+                            showMessage("Google 雲端目前尚無備份資料")
+                        }
+                    } else {
+                        val localHasUnsynced = s.localUpdatedAt > s.lastSyncedAt
+                        val cloudIsNewer = cloudMeta.updatedAt > s.lastSyncedAt
+                        when {
+                            !hasLocal -> {
+                                GoogleDriveSyncManager.downloadCloudSnapshot(app, dao, prefs, token, replaceExisting = true)
+                                prefs.setSyncTimestamps(lastSyncedAt = cloudMeta.updatedAt, localUpdatedAt = cloudMeta.updatedAt)
+                                showMessage("已從 Google 雲端自動同步您的資料！")
+                            }
+                            s.lastSyncedAt == 0L && hasLocal -> {
+                                _cloudSync.value = _cloudSync.value.copy(conflictMeta = cloudMeta)
+                            }
+                            cloudIsNewer && !localHasUnsynced -> {
+                                GoogleDriveSyncManager.downloadCloudSnapshot(app, dao, prefs, token, replaceExisting = true)
+                                prefs.setSyncTimestamps(lastSyncedAt = cloudMeta.updatedAt, localUpdatedAt = cloudMeta.updatedAt)
+                                showMessage("已從 Google 雲端自動同步最新資料！")
+                            }
+                            localHasUnsynced && !cloudIsNewer -> {
+                                val ts = System.currentTimeMillis()
+                                GoogleDriveSyncManager.uploadCloudSnapshot(app, dao, prefs, token, ts)
+                                prefs.setSyncTimestamps(lastSyncedAt = ts, localUpdatedAt = ts)
+                                if (interactive) showMessage("已將最新變更同步至 Google 雲端！")
+                            }
+                            cloudIsNewer && localHasUnsynced -> {
+                                _cloudSync.value = _cloudSync.value.copy(conflictMeta = cloudMeta)
+                            }
+                            else -> {
+                                if (interactive) showMessage("資料已是最新狀態，無需同步")
+                            }
+                        }
+                    }
+                }
+            }.onFailure { err ->
+                if (interactive) showMessage("Google 同步失敗：${err.message ?: "請檢查網路或重新登入"}")
+            }
+            _cloudSync.value = _cloudSync.value.copy(isSyncing = false)
+        }
+    }
+
+    fun forceUploadToCloud() {
+        if (_cloudSync.value.isSyncing) return
+        viewModelScope.launch {
+            _cloudSync.value = _cloudSync.value.copy(isSyncing = true)
+            runCatching {
+                withValidDriveToken { token ->
+                    val ts = System.currentTimeMillis()
+                    GoogleDriveSyncManager.uploadCloudSnapshot(app, dao, prefs, token, ts)
+                    prefs.setSyncTimestamps(lastSyncedAt = ts, localUpdatedAt = ts)
+                }
+            }.onSuccess {
+                showMessage("已強制上傳本機資料覆蓋 Google 雲端！")
+            }.onFailure { err ->
+                showMessage("雲端上傳失敗：${err.message}")
+            }
+            _cloudSync.value = _cloudSync.value.copy(isSyncing = false)
+        }
+    }
+
+    fun forceDownloadFromCloud() {
+        if (_cloudSync.value.isSyncing) return
+        viewModelScope.launch {
+            _cloudSync.value = _cloudSync.value.copy(isSyncing = true)
+            runCatching {
+                withValidDriveToken { token ->
+                    val meta = GoogleDriveSyncManager.downloadCloudSnapshot(app, dao, prefs, token, replaceExisting = true)
+                    val ts = meta?.updatedAt ?: System.currentTimeMillis()
+                    prefs.setSyncTimestamps(lastSyncedAt = ts, localUpdatedAt = ts)
+                }
+            }.onSuccess {
+                showMessage("已從 Google 雲端拉取並還原完整資料！")
+            }.onFailure { err ->
+                showMessage("雲端下載失敗：${err.message}")
+            }
+            _cloudSync.value = _cloudSync.value.copy(isSyncing = false)
+        }
+    }
+
+    fun dismissSyncConflict() {
+        _cloudSync.value = _cloudSync.value.copy(conflictMeta = null)
+    }
+
+    fun resolveSyncConflict(mode: String) {
+        val meta = _cloudSync.value.conflictMeta ?: return
+        _cloudSync.value = _cloudSync.value.copy(conflictMeta = null, isSyncing = true)
+        viewModelScope.launch {
+            runCatching {
+                withValidDriveToken { token ->
+                    when (mode) {
+                        "cloud" -> {
+                            GoogleDriveSyncManager.downloadCloudSnapshot(app, dao, prefs, token, replaceExisting = true)
+                            prefs.setSyncTimestamps(lastSyncedAt = meta.updatedAt, localUpdatedAt = meta.updatedAt)
+                            showMessage("已採用 Google 雲端資料覆蓋本機！")
+                        }
+                        "local" -> {
+                            val ts = System.currentTimeMillis()
+                            GoogleDriveSyncManager.uploadCloudSnapshot(app, dao, prefs, token, ts)
+                            prefs.setSyncTimestamps(lastSyncedAt = ts, localUpdatedAt = ts)
+                            showMessage("已上傳本機資料覆蓋 Google 雲端！")
+                        }
+                        else -> {
+                            GoogleDriveSyncManager.downloadCloudSnapshot(app, dao, prefs, token, replaceExisting = false)
+                            val ts = System.currentTimeMillis()
+                            GoogleDriveSyncManager.uploadCloudSnapshot(app, dao, prefs, token, ts)
+                            prefs.setSyncTimestamps(lastSyncedAt = ts, localUpdatedAt = ts)
+                            showMessage("已合併兩邊資料並同步至 Google 雲端！")
+                        }
+                    }
+                }
+            }.onFailure { err ->
+                showMessage("同步失敗：${err.message}")
+            }
+            _cloudSync.value = _cloudSync.value.copy(isSyncing = false)
+        }
     }
 }

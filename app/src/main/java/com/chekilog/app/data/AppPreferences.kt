@@ -63,7 +63,10 @@ data class UserSettings(
     val mergeSamePerson: Boolean = true,
     val memberViewMode: MemberViewMode = MemberViewMode.MEDIUM_GRID,
     val memberSortMode: MemberSortMode = MemberSortMode.CHEKI_DESC,
-    val pinFavoritesFirst: Boolean = true
+    val pinFavoritesFirst: Boolean = true,
+    val autoSyncEnabled: Boolean = true,
+    val lastSyncedAt: Long = 0L,
+    val localUpdatedAt: Long = 0L
 )
 
 class AppPreferences(private val context: Context) {
@@ -94,7 +97,10 @@ class AppPreferences(private val context: Context) {
             mergeSamePerson = prefs.getBoolean("merge_same_person", true),
             memberViewMode = MemberViewMode.fromKey(prefs.getString("member_view_mode", "medium_grid")),
             memberSortMode = MemberSortMode.fromKey(prefs.getString("member_sort_mode", "cheki_desc")),
-            pinFavoritesFirst = prefs.getBoolean("pin_favorites_first", true)
+            pinFavoritesFirst = prefs.getBoolean("pin_favorites_first", true),
+            autoSyncEnabled = prefs.getBoolean("auto_sync_enabled", true),
+            lastSyncedAt = prefs.getLong("last_synced_at", 0L),
+            localUpdatedAt = prefs.getLong("local_updated_at", 0L)
         )
     }
 
@@ -132,6 +138,26 @@ class AppPreferences(private val context: Context) {
     fun setPinFavoritesFirst(pin: Boolean) {
         prefs.edit().putBoolean("pin_favorites_first", pin).apply()
         _settings.value = _settings.value.copy(pinFavoritesFirst = pin)
+    }
+
+    fun setAutoSyncEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("auto_sync_enabled", enabled).apply()
+        _settings.value = _settings.value.copy(autoSyncEnabled = enabled)
+    }
+
+    fun setSyncTimestamps(lastSyncedAt: Long? = null, localUpdatedAt: Long? = null) {
+        val editor = prefs.edit()
+        var next = _settings.value
+        if (lastSyncedAt != null) {
+            editor.putLong("last_synced_at", lastSyncedAt)
+            next = next.copy(lastSyncedAt = lastSyncedAt)
+        }
+        if (localUpdatedAt != null) {
+            editor.putLong("local_updated_at", localUpdatedAt)
+            next = next.copy(localUpdatedAt = localUpdatedAt)
+        }
+        editor.apply()
+        _settings.value = next
     }
 
     fun isV11EventCleanupDone(): Boolean = prefs.getBoolean("v1_1_event_cleanup_done", false)
