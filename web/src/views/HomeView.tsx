@@ -1,0 +1,392 @@
+import React, { useMemo, useState } from 'react';
+import { Search, X, Upload, Ticket, Plus } from 'lucide-react';
+import {
+  ChekiAppData,
+  ChekiRecordItem,
+  DailyExpenseItem,
+  budgetForMonth,
+  effectiveTotalCost,
+  effectiveUnitPrice,
+  epochDayToYearMonth,
+  formatDateWithWeekday,
+  formatMoney,
+  formatNumber,
+  rgbCss,
+  todayEpochDay,
+} from '../types';
+import { Avatar } from '../components/Avatar';
+
+export const HomeView: React.FC<{
+  data: ChekiAppData;
+  imageUrls: Record<string, string>;
+  onEditRecord: (rec: ChekiRecordItem) => void;
+  onAddExpense: () => void;
+  onEditExpense: (exp: DailyExpenseItem) => void;
+  onPhotoClick: (url: string) => void;
+  onQuickImport: () => void;
+}> = ({ data, imageUrls, onEditRecord, onAddExpense, onEditExpense, onPhotoClick, onQuickImport }) => {
+  const [query, setQuery] = useState('');
+  const [selectedCatId, setSelectedCatId] = useState<number | null>(null);
+
+  const nowYm = epochDayToYearMonth(todayEpochDay());
+  const [nowY, nowM] = nowYm.split('-').map(Number);
+
+  const memberMap = useMemo(() => new Map(data.members.map((m) => [m.id, m])), [data.members]);
+  const groupMap = useMemo(() => new Map(data.groups.map((g) => [g.id, g.name])), [data.groups]);
+  const catMap = useMemo(() => new Map(data.categories.map((c) => [c.id, c.name])), [data.categories]);
+  const eventMap = useMemo(() => new Map(data.events.map((e) => [e.id, e.name])), [data.events]);
+  const hallMap = useMemo(() => new Map(data.halls.map((h) => [h.id, h.name])), [data.halls]);
+  const photosByRecord = useMemo(() => {
+    const map = new Map<number, string[]>();
+    data.photos.forEach((p) => {
+      const list = map.get(p.recordId) ?? [];
+      list.push(p.imageName);
+      map.set(p.recordId, list);
+    });
+    return map;
+  }, [data.photos]);
+
+  const monthRecords = useMemo(
+    () => data.records.filter((r) => epochDayToYearMonth(r.dateEpochDay) === nowYm),
+    [data.records, nowYm]
+  );
+  const monthExpenses = useMemo(
+    () => data.dailyExpenses.filter((e) => epochDayToYearMonth(e.dateEpochDay) === nowYm),
+    [data.dailyExpenses, nowYm]
+  );
+  const monthCount = monthRecords.reduce((s, r) => s + r.count, 0);
+  const monthChekiCost = monthRecords.reduce((s, r) => s + effectiveTotalCost(data, r), 0);
+  const monthOtherCost = monthExpenses.reduce((s, e) => s + e.amount, 0);
+  const monthCost = monthChekiCost + monthOtherCost;
+  const monthBudget = budgetForMonth(data, nowYm);
+  const totalCount = data.records.reduce((s, r) => s + r.count, 0);
+  const totalDays = new Set(data.records.map((r) => r.dateEpochDay)).size;
+
+  const filteredRecords = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return data.records.filter((r) => {
+      if (selectedCatId != null && r.categoryId !== selectedCatId) return false;
+      if (!q) return true;
+      const m = memberMap.get(r.memberId);
+      const g = m?.groupId != null ? groupMap.get(m.groupId) : '';
+      const ev = r.eventId != null ? eventMap.get(r.eventId) : '';
+      const hl = r.hallId != null ? hallMap.get(r.hallId) : '';
+      return (
+        (m?.name.toLowerCase().includes(q) ?? false) ||
+        (g?.toLowerCase().includes(q) ?? false) ||
+        (ev?.toLowerCase().includes(q) ?? false) ||
+        (hl?.toLowerCase().includes(q) ?? false) ||
+        r.memo.toLowerCase().includes(q)
+      );
+    });
+  }, [data.records, query, selectedCatId, memberMap, groupMap, eventMap, hallMap]);
+
+  const groupedDays = useMemo(() => {
+    const daySet = new Set<number>();
+    filteredRecords.forEach((r) => daySet.add(r.dateEpochDay));
+    if (!query.trim() && selectedCatId == null) {
+      data.dailyExpenses.forEach((e) => daySet.add(e.dateEpochDay));
+    }
+    const recsByDay = new Map<number, ChekiRecordItem[]>();
+    filteredRecords.forEach((r) => {
+      const list = recsByDay.get(r.dateEpochDay) ?? [];
+      list.push(r);
+      recsByDay.set(r.dateEpochDay, list);
+    });
+    const expsByDay = new Map<number, DailyExpenseItem[]>();
+    data.dailyExpenses.forEach((e) => {
+      const list = expsByDay.get(e.dateEpochDay) ?? [];
+      list.push(e);
+      expsByDay.set(e.dateEpochDay, list);
+    });
+
+    return Array.from(daySet)
+      .sort((a, b) => b - a)
+      .map((day) => ({
+        day,
+        records: (recsByDay.get(day) ?? []).sort((a, b) => b.count - a.count || b.id - a.id),
+        expenses: !query.trim() && selectedCatId == null ? expsByDay.get(day) ?? [] : [],
+      }));
+  }, [filteredRecords, data.dailyExpenses, query, selectedCatId]);
+
+  const budgetRatio = monthBudget > 0 ? monthCost / monthBudget : 0;
+
+  return (
+    <div className="space-y-4 pb-24">
+      {/* Hero Summary Card */}
+      <div className="accent-gradient rounded-3xl p-5 sm:p-6 text-white shadow-lg space-y-4">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <div className="text-xs sm:text-sm font-medium text-white/85">
+              {nowY}年 {nowM}月 推し活總覽
+            </div>
+            <div className="text-3xl sm:text-4xl font-black tracking-tight mt-0.5">
+              {formatNumber(monthCount)} 張
+            </div>
+          </div>
+          <div className="text-right">
+            <div className="text-sm font-bold">累計 {formatNumber(totalCount)} 張</div>
+            <div className="text-xs text-white/85">
+              共 {totalDays} 天參戰 · {data.members.length} 位成員
+            </div>
+          </div>
+        </div>
+
+        {(monthBudget > 0 || monthCost > 0) && (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs font-semibold">
+              <span>
+                本月總花費 {formatMoney(monthCost, data.settings.currencySymbol)}
+                {monthOtherCost > 0 && `（含門票/其他 ${formatMoney(monthOtherCost, data.settings.currencySymbol)}）`}
+              </span>
+              {monthBudget > 0 && (
+                <span className="text-white/90">
+                  預算 {formatMoney(monthBudget, data.settings.currencySymbol)} ({Math.round(budgetRatio * 100)}%)
+                </span>
+              )}
+            </div>
+            {monthBudget > 0 && (
+              <div className="w-full h-2 rounded-full bg-white/25 overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all ${
+                    budgetRatio >= 1 ? 'bg-rose-300' : budgetRatio >= 0.85 ? 'bg-amber-300' : 'bg-white'
+                  }`}
+                  style={{ width: `${Math.min(100, budgetRatio * 100)}%` }}
+                />
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Empty Welcome + Quick Import */}
+      {data.records.length === 0 && (
+        <div className="rounded-3xl p-6 bg-white dark:bg-[#181a24] border border-slate-200/70 dark:border-slate-800 text-center space-y-3 shadow-xs">
+          <div className="w-12 h-12 rounded-2xl accent-bg/15 mx-auto flex items-center justify-center accent-text">
+            <Upload className="w-6 h-6" />
+          </div>
+          <h3 className="text-base font-bold">從 Android 版 Cheki miLog 或 Chekiroku 匯入資料</h3>
+          <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
+            所有資料皆安全保存在您的瀏覽器本機（IndexedDB）中。直接匯入手機上的{' '}
+            <code className="font-semibold">.zip</code> 備份檔或 <code className="font-semibold">.chekiroku</code>{' '}
+            備份檔，立即同步全部成員、大頭貼、拍立得紀錄與門票開支！
+          </p>
+          <button
+            onClick={onQuickImport}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl accent-bg text-white text-sm font-bold shadow-sm hover:opacity-95"
+          >
+            <Upload className="w-4 h-4" /> 選擇備份檔匯入 (.zip / .chekiroku / .csv)
+          </button>
+        </div>
+      )}
+
+      {/* Search + Quick Expense + Category Filter */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="搜尋成員、團體、LiveHouse、活動或備註..."
+            className="w-full pl-10 pr-9 py-2.5 rounded-2xl bg-white dark:bg-[#181a24] border border-slate-200 dark:border-slate-800 text-sm"
+          />
+          {query && (
+            <button onClick={() => setQuery('')} className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600">
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+        <button
+          onClick={onAddExpense}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 text-xs font-bold hover:bg-amber-500/25"
+        >
+          <Ticket className="w-4 h-4" /> 記門票/Drink
+        </button>
+      </div>
+
+      {data.categories.length > 1 && data.records.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={() => setSelectedCatId(null)}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold ${
+              selectedCatId == null
+                ? 'accent-bg text-white'
+                : 'bg-white dark:bg-[#181a24] border border-slate-200 dark:border-slate-800'
+            }`}
+          >
+            全部分類
+          </button>
+          {data.categories.map((c) => (
+            <button
+              key={c.id}
+              onClick={() => setSelectedCatId(selectedCatId === c.id ? null : c.id)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold ${
+                selectedCatId === c.id
+                  ? 'accent-bg text-white'
+                  : 'bg-white dark:bg-[#181a24] border border-slate-200 dark:border-slate-800'
+              }`}
+            >
+              {c.name}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Timeline */}
+      <div className="space-y-5">
+        {groupedDays.map(({ day, records, expenses }) => {
+          const dayCount = records.reduce((s, r) => s + r.count, 0);
+          const dayCost =
+            records.reduce((s, r) => s + effectiveTotalCost(data, r), 0) +
+            expenses.reduce((s, e) => s + e.amount, 0);
+          return (
+            <div key={day} className="space-y-2.5">
+              <div className="flex items-center justify-between px-1">
+                <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200">{formatDateWithWeekday(day)}</h4>
+                <span className="text-xs font-bold accent-text">
+                  {dayCount > 0 ? `${formatNumber(dayCount)} 張` : ''}
+                  {dayCount > 0 && dayCost > 0 ? ' · ' : ''}
+                  {dayCost > 0 ? formatMoney(dayCost, data.settings.currencySymbol) : ''}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                {records.map((rec) => {
+                  const m = memberMap.get(rec.memberId);
+                  const gName = m?.groupId != null ? groupMap.get(m.groupId) : null;
+                  const cName = rec.categoryId != null ? catMap.get(rec.categoryId) : null;
+                  const eName = rec.eventId != null ? eventMap.get(rec.eventId) : null;
+                  const hName = rec.hallId != null ? hallMap.get(rec.hallId) : null;
+                  const effCost = effectiveTotalCost(data, rec);
+                  const effUnit = effectiveUnitPrice(data, rec);
+                  const recPhotos = photosByRecord.get(rec.id) ?? [];
+
+                  return (
+                    <div
+                      key={rec.id}
+                      onClick={() => onEditRecord(rec)}
+                      className="rounded-2xl p-3.5 bg-white dark:bg-[#181a24] border border-slate-200/70 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 cursor-pointer transition space-y-2.5 shadow-2xs"
+                    >
+                      <div className="flex items-center gap-3">
+                        <Avatar member={m} imageUrl={m?.imageName ? imageUrls[m.imageName] : null} size={46} />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-bold truncate">{m?.name ?? '未知成員'}</span>
+                            {gName && (
+                              <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 truncate">
+                                {gName}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1 text-xs text-slate-500">
+                            {cName && (
+                              <span
+                                className="text-[11px] font-semibold px-1.5 py-0.5 rounded-md"
+                                style={{
+                                  color: rgbCss(m),
+                                  backgroundColor: m ? `rgba(${m.red},${m.green},${m.blue},0.13)` : 'rgba(236,72,153,0.13)',
+                                }}
+                              >
+                                {cName}
+                              </span>
+                            )}
+                            {hName && <span className="truncate">@{hName}</span>}
+                            {eName && <span className="truncate">{eName}</span>}
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="text-xl font-black accent-text">×{rec.count}</div>
+                          <div
+                            className={`text-[11px] font-semibold ${
+                              rec.unitPrice > 0 ? 'accent-text' : 'text-slate-500'
+                            }`}
+                          >
+                            {rec.unitPrice < 0
+                              ? `免費 ${data.settings.currencySymbol}0`
+                              : rec.unitPrice > 0
+                                ? `${formatMoney(effCost, data.settings.currencySymbol)} (${data.settings.currencySymbol}${effUnit})`
+                                : formatMoney(effCost, data.settings.currencySymbol)}
+                          </div>
+                        </div>
+                      </div>
+
+                      {rec.memo && (
+                        <div className="text-xs text-slate-600 dark:text-slate-300 bg-slate-100/70 dark:bg-slate-800/60 px-2.5 py-1.5 rounded-xl whitespace-pre-wrap">
+                          {rec.memo}
+                        </div>
+                      )}
+
+                      {recPhotos.length > 0 && (
+                        <div className="flex gap-2 overflow-x-auto pt-0.5">
+                          {recPhotos.map((pn) =>
+                            imageUrls[pn] ? (
+                              <img
+                                key={pn}
+                                src={imageUrls[pn]}
+                                alt=""
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onPhotoClick(imageUrls[pn]);
+                                }}
+                                className="w-16 h-16 rounded-xl object-cover shrink-0 hover:opacity-90"
+                              />
+                            ) : null
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+
+                {expenses.map((exp) => (
+                  <div
+                    key={`exp-${exp.id}`}
+                    onClick={() => onEditExpense(exp)}
+                    className="rounded-2xl p-3.5 bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/70 dark:border-amber-900/40 cursor-pointer transition space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                          <Ticket className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-bold text-sm truncate">{exp.title}</div>
+                          {exp.note && <div className="text-xs text-slate-500 truncate">{exp.note}</div>}
+                        </div>
+                      </div>
+                      <div className="text-base font-extrabold text-amber-600 dark:text-amber-400 shrink-0">
+                        {formatMoney(exp.amount, data.settings.currencySymbol)}
+                      </div>
+                    </div>
+                    {exp.receiptImageNames.length > 0 && (
+                      <div className="flex gap-2 overflow-x-auto">
+                        {exp.receiptImageNames.map((rn) =>
+                          imageUrls[rn] ? (
+                            <img
+                              key={rn}
+                              src={imageUrls[rn]}
+                              alt=""
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onPhotoClick(imageUrls[rn]);
+                              }}
+                              className="w-14 h-14 rounded-xl object-cover shrink-0"
+                            />
+                          ) : null
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+
+        {data.records.length > 0 && groupedDays.length === 0 && (
+          <div className="text-center py-12 text-sm text-slate-500">找不到符合條件的紀錄</div>
+        )}
+      </div>
+    </div>
+  );
+};

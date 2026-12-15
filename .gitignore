@@ -15,6 +15,12 @@ local.properties
 .DS_Store
 Thumbs.db
 
+# Web build outputs
+web/node_modules/
+web/dist/
+web/.vercel/
+.vercel/
+
 # Never commit keystores or personal backup data
 keystore.properties
 *.jks
