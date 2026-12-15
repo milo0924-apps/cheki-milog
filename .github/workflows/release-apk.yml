@@ -5,6 +5,7 @@ on:
     branches: [ "main" ]
     paths-ignore:
       - "web/**"
+      - "vercel.json"
       - "README.md"
     tags: [ "v*" ]
   workflow_dispatch:

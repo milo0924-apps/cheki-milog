@@ -19,7 +19,9 @@ Thumbs.db
 web/node_modules/
 web/dist/
 web/.vercel/
+web/.env.local
 .vercel/
+.env.local
 
 # Never commit keystores or personal backup data
 keystore.properties
