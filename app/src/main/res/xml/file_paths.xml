@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="shared_cards" path="share_cards/" />
+    <cache-path name="exports" path="exports/" />
+    <cache-path name="apk_updates" path="updates/" />
+    <files-path name="images" path="images/" />
+</paths>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Stylized Cheki Polaroid Frame (Dark for White/Yellow backgrounds) -->
+    <path
+        android:fillColor="#18181B"
+        android:pathData="M32,24 h44 a5,5 0 0,1 5,5 v50 a5,5 0 0,1 -5,5 h-44 a5,5 0 0,1 -5,-5 v-50 a5,5 0 0,1 5,-5 z" />
+    <path
+        android:fillColor="#3F3F46"
+        android:pathData="M35,31 h38 a2,2 0 0,1 2,2 v33 a2,2 0 0,1 -2,2 h-38 a2,2 0 0,1 -2,-2 v-33 a2,2 0 0,1 2,-2 z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,60.5 L44.8,52.1 C41.6,49.1 41.6,44.2 44.8,41.3 C47.7,38.7 52.1,39.2 54,42.3 C55.9,39.2 60.3,38.7 63.2,41.3 C66.4,44.2 66.4,49.1 63.2,52.1 Z" />
+    <path
+        android:fillColor="#A1A1AA"
+        android:pathData="M42,74.5 h24 a1.5,1.5 0 0,1 0,3 h-24 a1.5,1.5 0 0,1 0,-3 z" />
+</vector>
