@@ -43,12 +43,13 @@ export const CalendarView: React.FC<{
   const recordsByDay = useMemo(() => {
     const map = new Map<number, ChekiRecordItem[]>();
     data.records.forEach((r) => {
+      if (memberMap.get(r.memberId)?.isHidden) return;
       const list = map.get(r.dateEpochDay) ?? [];
       list.push(r);
       map.set(r.dateEpochDay, list);
     });
     return map;
-  }, [data.records]);
+  }, [data.records, memberMap]);
 
   const expensesByDay = useMemo(() => {
     const map = new Map<number, DailyExpenseItem[]>();

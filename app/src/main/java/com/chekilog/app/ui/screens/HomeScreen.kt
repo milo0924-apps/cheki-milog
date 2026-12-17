@@ -57,12 +57,14 @@ fun HomeScreen(
     val monthBudget = state.budgetForMonth(nowYm)
     val totalCount = remember(state.records) { state.records.sumOf { it.count } }
     val totalDays = remember(state.records) { state.records.map { it.dateEpochDay }.toSet().size }
+    val visibleMemberCount = remember(state.members) { state.members.count { !it.isHidden } }
 
     val filteredRecords = remember(state.records, searchQuery, selectedCategoryId, state.memberMap, state.groupMap, state.eventMap, state.hallMap) {
         state.records.filter { rec ->
+            val m = state.memberMap[rec.memberId]
+            if (m?.isHidden == true) return@filter false
             if (selectedCategoryId != null && rec.categoryId != selectedCategoryId) return@filter false
             if (searchQuery.isBlank()) return@filter true
-            val m = state.memberMap[rec.memberId]
             val g = m?.groupId?.let { state.groupMap[it] }
             val e = rec.eventId?.let { state.eventMap[it] }
             val h = rec.hallId?.let { state.hallMap[it] }
@@ -141,7 +143,7 @@ fun HomeScreen(
                                 color = Color.White
                             )
                             Text(
-                                text = "共 $totalDays 天參戰 · ${state.members.size} 位成員",
+                                text = "共 $totalDays 天參戰 · $visibleMemberCount 位成員",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.White.copy(alpha = 0.85f)
                             )

@@ -61,13 +61,15 @@ export const HomeView: React.FC<{
   const monthBudget = budgetForMonth(data, nowYm);
   const totalCount = data.records.reduce((s, r) => s + r.count, 0);
   const totalDays = new Set(data.records.map((r) => r.dateEpochDay)).size;
+  const visibleMemberCount = useMemo(() => data.members.filter((m) => !m.isHidden).length, [data.members]);
 
   const filteredRecords = useMemo(() => {
     const q = query.trim().toLowerCase();
     return data.records.filter((r) => {
+      const m = memberMap.get(r.memberId);
+      if (m?.isHidden) return false;
       if (selectedCatId != null && r.categoryId !== selectedCatId) return false;
       if (!q) return true;
-      const m = memberMap.get(r.memberId);
       const g = m?.groupId != null ? groupMap.get(m.groupId) : '';
       const ev = r.eventId != null ? eventMap.get(r.eventId) : '';
       const hl = r.hallId != null ? hallMap.get(r.hallId) : '';
@@ -127,7 +129,7 @@ export const HomeView: React.FC<{
           <div className="text-right">
             <div className="text-sm font-bold">累計 {formatNumber(totalCount)} 張</div>
             <div className="text-xs text-white/85">
-              共 {totalDays} 天參戰 · {data.members.length} 位成員
+              共 {totalDays} 天參戰 · {visibleMemberCount} 位成員
             </div>
           </div>
         </div>

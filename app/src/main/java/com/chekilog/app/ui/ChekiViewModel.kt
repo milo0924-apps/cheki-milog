@@ -418,6 +418,32 @@ class ChekiViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setMemberHidden(member: MemberEntity, hidden: Boolean) {
+        viewModelScope.launch {
+            dao.updateMember(member.copy(isHidden = hidden))
+            showMessage(
+                if (hidden) "已典藏隱藏「${member.name}」（總張數與花費不變）"
+                else "已恢復顯示「${member.name}」"
+            )
+            markLocalModifiedAndScheduleSync()
+        }
+    }
+
+    fun setMembersHidden(memberIds: Set<Long>, hidden: Boolean) {
+        if (memberIds.isEmpty()) return
+        viewModelScope.launch {
+            val targets = dao.getAllMembers().filter { it.id in memberIds }
+            if (targets.isNotEmpty()) {
+                dao.updateMembers(targets.map { it.copy(isHidden = hidden) })
+                showMessage(
+                    if (hidden) "已典藏隱藏 ${targets.size} 位成員（總張數與花費不變）"
+                    else "已恢復顯示 ${targets.size} 位成員"
+                )
+                markLocalModifiedAndScheduleSync()
+            }
+        }
+    }
+
     fun saveMemberManualOrder(orderedMemberIds: List<Long>) {
         viewModelScope.launch {
             val currentMap = dao.getAllMembers().associateBy { it.id }

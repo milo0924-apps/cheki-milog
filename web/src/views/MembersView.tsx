@@ -102,6 +102,8 @@ export const MembersView: React.FC<{
     return map;
   }, [data]);
 
+  const visibleMembers = useMemo(() => data.members.filter((m) => !m.isHidden), [data.members]);
+
   const sortedMembers = useMemo(() => {
     const cmp = (a: MemberItem, b: MemberItem): number => {
       const sa = statsMap.get(a.id) ?? { totalCount: 0, totalCost: 0, meetDays: 0, lastMetDay: null };
@@ -120,8 +122,8 @@ export const MembersView: React.FC<{
           return a.sortOrder - b.sortOrder || a.id - b.id;
       }
     };
-    return [...data.members].sort(cmp);
-  }, [data.members, statsMap, sortMode, pinFavoritesFirst]);
+    return [...visibleMembers].sort(cmp);
+  }, [visibleMembers, statsMap, sortMode, pinFavoritesFirst]);
 
   const filteredMembers = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -150,7 +152,7 @@ export const MembersView: React.FC<{
 
   const sameGroups = useMemo(() => {
     const map = new Map<number, MemberItem[]>();
-    data.members.forEach((m) => {
+    visibleMembers.forEach((m) => {
       if (m.samePersonId != null) {
         const list = map.get(m.samePersonId) ?? [];
         list.push(m);
@@ -158,7 +160,7 @@ export const MembersView: React.FC<{
       }
     });
     return Array.from(map.entries()).sort((a, b) => a[0] - b[0]);
-  }, [data.members]);
+  }, [visibleMembers]);
 
   return (
     <div className="space-y-4 pb-24">
@@ -166,7 +168,7 @@ export const MembersView: React.FC<{
       <div className="grid grid-cols-3 p-1 rounded-2xl bg-slate-200/70 dark:bg-slate-800/70">
         {(
           [
-            ['members', `成員 (${data.members.length})`],
+            ['members', `成員 (${visibleMembers.length})`],
             ['groups', `團體 (${data.groups.length})`],
             ['same', '同一人合併'],
           ] as const
@@ -491,7 +493,7 @@ export const MembersView: React.FC<{
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {data.groups.map((g) => {
-              const gMembers = data.members
+              const gMembers = visibleMembers
                 .filter((m) => m.groupId === g.id)
                 .sort((a, b) => (statsMap.get(b.id)?.totalCount ?? 0) - (statsMap.get(a.id)?.totalCount ?? 0));
               const totalCnt = gMembers.reduce((s, m) => s + (statsMap.get(m.id)?.totalCount ?? 0), 0);

@@ -49,6 +49,7 @@ function buildRankings(
     const grouped = new Map<string, ChekiRecordItem[]>();
     records.forEach((r) => {
       const m = memberMap.get(r.memberId);
+      if (m?.isHidden) return;
       const key = mergeSame && m?.samePersonId != null ? `sp_${m.samePersonId}` : `m_${r.memberId}`;
       const list = grouped.get(key) ?? [];
       list.push(r);
@@ -62,7 +63,7 @@ function buildRankings(
         if (key.startsWith('sp_')) {
           const sid = Number(key.slice(3));
           const inGroup = data.members
-            .filter((m) => m.samePersonId === sid)
+            .filter((m) => m.samePersonId === sid && !m.isHidden)
             .sort((a, b) => a.samePersonOrder - b.samePersonOrder);
           rep = inGroup[0] ?? memberMap.get(list[0].memberId) ?? null;
         } else {
@@ -87,7 +88,9 @@ function buildRankings(
   if (tallyMode === 'group') {
     const grouped = new Map<number, ChekiRecordItem[]>();
     records.forEach((r) => {
-      const gid = memberMap.get(r.memberId)?.groupId ?? -1;
+      const m = memberMap.get(r.memberId);
+      if (m?.isHidden) return;
+      const gid = m?.groupId ?? -1;
       const list = grouped.get(gid) ?? [];
       list.push(r);
       grouped.set(gid, list);

@@ -943,7 +943,8 @@ private fun buildRankings(
 
     return when (tallyMode) {
         TallyMode.MEMBER -> {
-            val grouped = records.groupBy { rec ->
+            val visibleRecords = records.filter { state.memberMap[it.memberId]?.isHidden != true }
+            val grouped = visibleRecords.groupBy { rec ->
                 val m = state.memberMap[rec.memberId]
                 if (mergeSamePerson && m?.samePersonId != null) {
                     "sp_${m.samePersonId}"
@@ -956,7 +957,7 @@ private fun buildRankings(
                 val cost = list.sumOf { state.effectiveTotalCost(it) }
                 val repMember = if (key.startsWith("sp_")) {
                     val sid = key.removePrefix("sp_").toInt()
-                    val membersInGroup = state.members.filter { it.samePersonId == sid }.sortedBy { it.samePersonOrder }
+                    val membersInGroup = state.members.filter { it.samePersonId == sid && !it.isHidden }.sortedBy { it.samePersonOrder }
                     // Pick primary by samePersonOrder or most frequent in this period
                     membersInGroup.firstOrNull() ?: state.memberMap[list.first().memberId]
                 } else {
@@ -980,7 +981,8 @@ private fun buildRankings(
         }
 
         TallyMode.GROUP -> {
-            val grouped = records.groupBy { rec ->
+            val visibleRecords = records.filter { state.memberMap[it.memberId]?.isHidden != true }
+            val grouped = visibleRecords.groupBy { rec ->
                 state.memberMap[rec.memberId]?.groupId ?: -1L
             }
             val raw = grouped.map { (gid, list) ->

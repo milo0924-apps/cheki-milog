@@ -42,8 +42,10 @@ fun CalendarScreen(
     var currentMonth by remember { mutableStateOf(YearMonth.now()) }
     var selectedDate by remember { mutableStateOf(LocalDate.now()) }
 
-    val recordsByDay = remember(state.records) {
-        state.records.groupBy { it.dateEpochDay }
+    val recordsByDay = remember(state.records, state.memberMap) {
+        state.records
+            .filter { state.memberMap[it.memberId]?.isHidden != true }
+            .groupBy { it.dateEpochDay }
     }
     val expensesByDay = state.dailyExpensesByDay
 

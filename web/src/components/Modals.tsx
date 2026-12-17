@@ -11,6 +11,7 @@ import {
   Ticket,
   Edit3,
   Link2,
+  EyeOff,
 } from 'lucide-react';
 import {
   ChekiAppData,
@@ -82,7 +83,7 @@ export const RecordModal: React.FC<{
     epochDayToDateStr(editing?.dateEpochDay ?? initialEpochDay ?? todayEpochDay())
   );
   const [memberId, setMemberId] = useState<number | null>(
-    editing?.memberId ?? initialMemberId ?? data.members[0]?.id ?? null
+    editing?.memberId ?? initialMemberId ?? data.members.find((m) => !m.isHidden)?.id ?? data.members[0]?.id ?? null
   );
   const [memberQuery, setMemberQuery] = useState('');
   const [showMemberPicker, setShowMemberPicker] = useState(false);
@@ -757,6 +758,7 @@ export const MemberModal: React.FC<{
   );
   const [hashtag, setHashtag] = useState(editing?.hashtag ?? '');
   const [isFavorite, setIsFavorite] = useState(editing?.isFavorite ?? false);
+  const [isHidden, setIsHidden] = useState(editing?.isHidden ?? false);
 
   const handleAvatarUpload = async (file: File | null) => {
     if (!file) return;
@@ -892,6 +894,21 @@ export const MemberModal: React.FC<{
               className="w-5 h-5 accent-pink-500"
             />
           </label>
+
+          {editing && (
+            <label className="flex items-center justify-between py-1 cursor-pointer">
+              <div>
+                <div className="text-sm font-medium">典藏／隱藏此成員（黑名單）</div>
+                <div className="text-[11px] text-slate-500">隱藏可見紀錄，但保留總張數與花費</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={isHidden}
+                onChange={(e) => setIsHidden(e.target.checked)}
+                className="w-5 h-5 accent-pink-500"
+              />
+            </label>
+          )}
         </div>
 
         <div className="p-4 border-t border-slate-200 dark:border-slate-800">
@@ -910,7 +927,7 @@ export const MemberModal: React.FC<{
                 hashtag: hashtag.trim() || null,
                 isFavorite,
                 favoriteOrder: editing?.favoriteOrder ?? 0,
-                isHidden: editing?.isHidden ?? false,
+                isHidden,
                 sortOrder: editing?.sortOrder ?? data.members.length,
                 samePersonId: editing?.samePersonId ?? null,
                 samePersonOrder: editing?.samePersonOrder ?? 0,
@@ -936,13 +953,14 @@ export const MemberDetailModal: React.FC<{
   imageUrls: Record<string, string>;
   effectiveCostFn: (r: ChekiRecordItem) => number;
   onEdit: () => void;
+  onHide: () => void;
   onAddRecord: () => void;
   onClose: () => void;
-}> = ({ member, data, imageUrls, effectiveCostFn, onEdit, onAddRecord, onClose }) => {
+}> = ({ member, data, imageUrls, effectiveCostFn, onEdit, onHide, onAddRecord, onClose }) => {
   const linked = useMemo(
     () =>
       member.samePersonId != null
-        ? data.members.filter((m) => m.samePersonId === member.samePersonId)
+        ? data.members.filter((m) => m.samePersonId === member.samePersonId && !m.isHidden)
         : [member],
     [member, data.members]
   );
@@ -975,7 +993,22 @@ export const MemberDetailModal: React.FC<{
             <h3 className="text-lg font-bold truncate">{member.name}</h3>
             {groupName && <p className="text-xs text-slate-500">{groupName}</p>}
           </div>
-          <button onClick={onEdit} className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800">
+          <button
+            onClick={() => {
+              if (
+                confirm(
+                  `確定要典藏隱藏「${member.name}」嗎？\n\n隱藏後不會顯示於首頁、日曆、成員清單、統計排行與分享圖卡中，但總 Cheki 張數與總花費不會扣掉。隨時可於設定恢復顯示。`
+                )
+              ) {
+                onHide();
+              }
+            }}
+            title="典藏隱藏此成員"
+            className="p-2 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <EyeOff className="w-5 h-5" />
+          </button>
+          <button onClick={onEdit} title="編輯成員" className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800">
             <Edit3 className="w-5 h-5" />
           </button>
           <button onClick={onClose} className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800">
@@ -1038,8 +1071,9 @@ export const SamePersonModal: React.FC<{
   const groupMap = useMemo(() => new Map(data.groups.map((g) => [g.id, g.name])), [data.groups]);
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return data.members;
-    return data.members.filter(
+    const visible = data.members.filter((m) => !m.isHidden);
+    if (!q) return visible;
+    return visible.filter(
       (m) =>
         m.name.toLowerCase().includes(q) ||
         (m.groupId != null && (groupMap.get(m.groupId) ?? '').toLowerCase().includes(q))

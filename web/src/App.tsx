@@ -545,6 +545,29 @@ export default function App() {
     notify('已刪除成員及其紀錄');
   };
 
+  const handleSetMembersHidden = (ids: number[], hidden: boolean) => {
+    if (!ids.length) return;
+    const idSet = new Set(ids);
+    updateData((prev) => ({
+      ...prev,
+      members: prev.members.map((m) => (idSet.has(m.id) ? { ...m, isHidden: hidden } : m)),
+    }));
+    if (ids.length === 1) {
+      const target = data.members.find((m) => m.id === ids[0]);
+      notify(
+        hidden
+          ? `已典藏隱藏「${target?.name ?? '成員'}」（總張數與花費不變）`
+          : `已恢復顯示「${target?.name ?? '成員'}」`
+      );
+    } else {
+      notify(
+        hidden
+          ? `已典藏隱藏 ${ids.length} 位成員（總張數與花費不變）`
+          : `已恢復顯示 ${ids.length} 位成員`
+      );
+    }
+  };
+
   const handleImport = async (file: File, replaceExisting: boolean) => {
     setIsImporting(true);
     try {
@@ -767,6 +790,7 @@ export default function App() {
           {tab === 'settings' && (
             <SettingsView
               data={data}
+              imageUrls={imageUrls}
               syncState={syncState}
               isSyncing={isSyncing}
               onGoogleSignIn={handleGoogleSignIn}
@@ -780,6 +804,7 @@ export default function App() {
                 notify('已儲存 Google OAuth Client ID');
               }}
               onUpdateSettings={(patch) => updateData((p) => ({ ...p, settings: { ...p.settings, ...patch } }))}
+              onSetMembersHidden={handleSetMembersHidden}
               onExportZip={() => {
                 exportZipBackup(data)
                   .then(() => notify('已匯出 Cheki miLog 完整備份 (.zip)！'))
@@ -790,35 +815,6 @@ export default function App() {
                 notify('已匯出 CSV 報表！');
               }}
               onImportFile={handleImport}
-              onSaveCategory={(name, defaultPrice, existingId) => {
-                updateData((p) =>
-                  existingId != null
-                    ? {
-                        ...p,
-                        categories: p.categories.map((c) =>
-                          c.id === existingId ? { ...c, name, defaultUnitPrice: defaultPrice } : c
-                        ),
-                      }
-                    : {
-                        ...p,
-                        categories: [
-                          ...p.categories,
-                          {
-                            id: nextId(p.categories),
-                            name,
-                            isDefaultTallyTarget: true,
-                            defaultUnitPrice: defaultPrice,
-                            sortOrder: p.categories.length,
-                          },
-                        ],
-                      }
-                );
-                notify(`已儲存分類「${name}」`);
-              }}
-              onDeleteCategory={(id) => {
-                updateData((p) => ({ ...p, categories: p.categories.filter((c) => c.id !== id) }));
-                notify('已刪除分類');
-              }}
               onAddHall={(name) => {
                 updateData((p) => {
                   if (p.halls.some((h) => h.name.toLowerCase() === name.toLowerCase())) return p;
@@ -944,6 +940,11 @@ export default function App() {
           onEdit={() => {
             setDetailMemberId(null);
             setMemberModal({ open: true, editing: detailMember });
+          }}
+          onHide={() => {
+            const id = detailMember.id;
+            setDetailMemberId(null);
+            handleSetMembersHidden([id], true);
           }}
           onAddRecord={() => {
             const id = detailMember.id;

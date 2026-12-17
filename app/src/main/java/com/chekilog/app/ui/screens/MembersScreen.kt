@@ -100,7 +100,11 @@ fun MembersScreen(
         }
     }
 
-    val sortedMembers = remember(state.members, statsByMember, sortMode, pinFavorites) {
+    val visibleMembers = remember(state.members) {
+        state.members.filter { !it.isHidden }
+    }
+
+    val sortedMembers = remember(visibleMembers, statsByMember, sortMode, pinFavorites) {
         val baseComparator = when (sortMode) {
             MemberSortMode.CHEKI_DESC -> compareByDescending<MemberEntity> { statsByMember[it.id]?.totalCount ?: 0 }
                 .thenByDescending { statsByMember[it.id]?.lastMetEpochDay ?: Long.MIN_VALUE }
@@ -114,12 +118,12 @@ fun MembersScreen(
             MemberSortMode.MANUAL -> compareBy<MemberEntity> { it.sortOrder }.thenBy { it.id }
         }
         if (pinFavorites && sortMode != MemberSortMode.MANUAL) {
-            state.members.sortedWith(
+            visibleMembers.sortedWith(
                 compareByDescending<MemberEntity> { it.isFavorite }
                     .then(baseComparator)
             )
         } else {
-            state.members.sortedWith(baseComparator)
+            visibleMembers.sortedWith(baseComparator)
         }
     }
 
@@ -137,7 +141,7 @@ fun MembersScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
-            listOf("成員 (${state.members.size})", "團體 (${state.groups.size})", "同一人合併").forEachIndexed { idx, label ->
+            listOf("成員 (${visibleMembers.size})", "團體 (${state.groups.size})", "同一人合併").forEachIndexed { idx, label ->
                 SegmentedButton(
                     selected = subTab == idx,
                     onClick = { subTab = idx },
@@ -401,7 +405,7 @@ fun MembersScreen(
                         }
                     }
                     items(state.groups, key = { it.id }) { group ->
-                        val groupMembers = state.members
+                        val groupMembers = visibleMembers
                             .filter { it.groupId == group.id }
                             .sortedByDescending { statsByMember[it.id]?.totalCount ?: 0 }
                         val groupTotalCount = groupMembers.sumOf { statsByMember[it.id]?.totalCount ?: 0 }
@@ -458,8 +462,8 @@ fun MembersScreen(
 
             2 -> {
                 // Same Person Merge Management
-                val sameGroups = remember(state.members) {
-                    state.members
+                val sameGroups = remember(visibleMembers) {
+                    visibleMembers
                         .filter { it.samePersonId != null }
                         .groupBy { it.samePersonId!! }
                         .entries
@@ -577,6 +581,10 @@ fun MembersScreen(
                 detailMember = null
                 editingMember = freshMember
             },
+            onHide = {
+                detailMember = null
+                viewModel.setMemberHidden(freshMember, true)
+            },
             onAddRecord = {
                 detailMember = null
                 onAddRecordForMember(freshMember.id)
@@ -634,7 +642,7 @@ fun MembersScreen(
     // Create Same-Person Merge Dialog
     if (showCreateSamePerson) {
         SamePersonPickerDialog(
-            members = state.members,
+            members = visibleMembers,
             groupMap = state.groupMap,
             onDismiss = { showCreateSamePerson = false },
             onConfirm = { ids ->
@@ -1043,11 +1051,13 @@ private fun MemberDetailDialog(
     state: ChekiUiState,
     onDismiss: () -> Unit,
     onEdit: () -> Unit,
+    onHide: () -> Unit,
     onAddRecord: () -> Unit
 ) {
+    var showHideConfirm by remember { mutableStateOf(false) }
     val linkedMembers = remember(member, state.members) {
         if (member.samePersonId != null) {
-            state.members.filter { it.samePersonId == member.samePersonId }
+            state.members.filter { it.samePersonId == member.samePersonId && !it.isHidden }
         } else listOf(member)
     }
     var includeSamePerson by remember { mutableStateOf(linkedMembers.size > 1) }
@@ -1078,6 +1088,13 @@ private fun MemberDetailDialog(
                     member.groupId?.let { state.groupMap[it]?.name }?.let { g ->
                         Text(g, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                }
+                IconButton(onClick = { showHideConfirm = true }) {
+                    Icon(
+                        Icons.Default.VisibilityOff,
+                        contentDescription = "典藏隱藏此成員",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 IconButton(onClick = onEdit) {
                     Icon(Icons.Default.Edit, contentDescription = "編輯成員")
@@ -1135,6 +1152,25 @@ private fun MemberDetailDialog(
             TextButton(onClick = onDismiss) { Text("關閉") }
         }
     )
+
+    if (showHideConfirm) {
+        AlertDialog(
+            onDismissRequest = { showHideConfirm = false },
+            title = { Text("典藏隱藏「${member.name}」？") },
+            text = {
+                Text("隱藏後，此成員將不再顯示於首頁、日曆、成員清單、統計排行與分享圖卡中。\n\n總 Cheki 張數與累積花費不會扣掉，隨時可在「設定 → 典藏／隱藏成員管理」中恢復顯示。")
+            },
+            confirmButton = {
+                Button(onClick = {
+                    showHideConfirm = false
+                    onHide()
+                }) { Text("確認隱藏") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showHideConfirm = false }) { Text("取消") }
+            }
+        )
+    }
 }
 
 @Composable
@@ -1176,6 +1212,7 @@ private fun MemberEditorDialog(
     }
     var hashtag by remember { mutableStateOf(existing?.hashtag.orEmpty()) }
     var isFavorite by remember { mutableStateOf(existing?.isFavorite ?: false) }
+    var isHidden by remember { mutableStateOf(existing?.isHidden ?: false) }
     var showGroupMenu by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
@@ -1335,6 +1372,24 @@ private fun MemberEditorDialog(
                     Text("設為最愛置頂")
                     Switch(checked = isFavorite, onCheckedChange = { isFavorite = it })
                 }
+
+                if (existing != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("典藏／隱藏此成員（黑名單）")
+                            Text(
+                                "隱藏可見紀錄，但保留總張數與花費",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(checked = isHidden, onCheckedChange = { isHidden = it })
+                    }
+                }
             }
         },
         confirmButton = {
@@ -1352,7 +1407,8 @@ private fun MemberEditorDialog(
                             imagePath = imagePath,
                             defaultUnitPrice = defaultPriceText.toIntOrNull() ?: 0,
                             hashtag = hashtag.trim().takeIf { it.isNotEmpty() },
-                            isFavorite = isFavorite
+                            isFavorite = isFavorite,
+                            isHidden = isHidden
                         )
                     )
                 }

@@ -73,7 +73,7 @@ fun RecordEditorDialog(
     }
     var selectedMemberId by remember {
         mutableStateOf(
-            editingRecord?.memberId ?: initialMemberId ?: state.members.firstOrNull()?.id
+            editingRecord?.memberId ?: initialMemberId ?: state.members.firstOrNull { !it.isHidden }?.id ?: state.members.firstOrNull()?.id
         )
     }
     var selectedCategoryId by remember {

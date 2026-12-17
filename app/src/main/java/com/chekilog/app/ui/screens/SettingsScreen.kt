@@ -26,11 +26,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.chekilog.app.BuildConfig
-import com.chekilog.app.data.CategoryEntity
+import com.chekilog.app.data.GroupEntity
+import com.chekilog.app.data.MemberEntity
 import com.chekilog.app.data.OshiColorOption
 import com.chekilog.app.ui.ChekiUiState
 import com.chekilog.app.ui.ChekiViewModel
 import com.chekilog.app.ui.components.FormatUtils
+import com.chekilog.app.ui.components.MemberAvatar
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -45,11 +47,21 @@ fun SettingsScreen(
     onGoogleSignIn: () -> Unit
 ) {
     val context = LocalContext.current
-    var editingCategory by remember { mutableStateOf<CategoryEntity?>(null) }
-    var showCreateCategory by remember { mutableStateOf(false) }
     var showDefaultBudgetDialog by remember { mutableStateOf(false) }
     var showDefaultPriceDialog by remember { mutableStateOf(false) }
     var showAddHallDialog by remember { mutableStateOf(false) }
+    var showHideMemberPicker by remember { mutableStateOf(false) }
+    var expandHiddenList by remember { mutableStateOf(false) }
+
+    val hiddenMembers = remember(state.members) {
+        state.members.filter { it.isHidden }.sortedBy { it.name.lowercase() }
+    }
+    val visibleMembers = remember(state.members) {
+        state.members.filter { !it.isHidden }
+    }
+    val countByMember = remember(state.records) {
+        state.records.groupBy { it.memberId }.mapValues { (_, list) -> list.sumOf { it.count } }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -160,80 +172,7 @@ fun SettingsScreen(
             }
         }
 
-        // 1. Dedicated Local Backup & Restore (ZIP + CSV + Chekiroku!)
-        item {
-            SettingsCard(title = "資料備份與還原（支援重新匯入）", icon = Icons.Default.Backup) {
-                Text(
-                    "可一鍵將全部紀錄、成員頭像、拍立得照片與個人設定存成 .zip 備份檔到手機（或雲端硬碟），日後換機或重裝即可直接選檔完整還原！也支援直接重新匯入 .csv 報表與 Chekiroku 的 .chekiroku 備份檔。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(12.dp))
-
-                // Primary: Save full ZIP backup directly to phone storage
-                Button(
-                    onClick = onSaveZipBackup,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Default.SaveAlt, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("建立完整備份並儲存到手機 (.zip)", fontWeight = FontWeight.Bold)
-                }
-
-                Spacer(Modifier.height(8.dp))
-
-                // Restore / Re-import (.zip / .csv / .chekiroku)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(
-                        onClick = { onPickImportFile(true) },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("還原備份（覆蓋）", fontWeight = FontWeight.Bold)
-                    }
-                    FilledTonalButton(
-                        onClick = { onPickImportFile(false) },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.MergeType, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("匯入合併", fontWeight = FontWeight.Bold)
-                    }
-                }
-
-                Spacer(Modifier.height(8.dp))
-
-                // Secondary: Save CSV to phone / Share ZIP
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = onSaveCsvBackup,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("儲存 CSV 到手機")
-                    }
-                    OutlinedButton(
-                        onClick = { viewModel.exportBackupAndShare() },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("分享備份檔")
-                    }
-                }
-            }
-        }
-
-        // 2. Oshi Theme Color & Light/Dark Mode
+        // 1. Oshi Theme Color & Light/Dark Mode
         item {
             SettingsCard(title = "應援色主題與顯示模式", icon = Icons.Default.Palette) {
                 Text("選擇應援色主題", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
@@ -348,53 +287,7 @@ fun SettingsScreen(
             }
         }
 
-        // 4. Categories & Batch Historical Unit Price Backfill
-        item {
-            SettingsCard(title = "分類與歷史單價套用", icon = Icons.Default.Category) {
-                Text(
-                    "設定各分類的預設單價，新增紀錄時會自動帶入；也可以一鍵將單價套用到尚未填寫金額的 Chekiroku 歷史紀錄。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(8.dp))
-                state.categories.forEach { cat ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { editingCategory = cat }
-                            .padding(vertical = 8.dp, horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column {
-                            Text(cat.name, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                text = if (cat.defaultUnitPrice > 0) {
-                                    "預設單價：${FormatUtils.money(cat.defaultUnitPrice, state.settings.currencySymbol)} / 張"
-                                } else "未設定預設單價",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Icon(Icons.Default.Edit, contentDescription = "編輯", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                }
-                Spacer(Modifier.height(8.dp))
-                FilledTonalButton(
-                    onClick = { showCreateCategory = true },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("新增分類（如 宿題、手機合照）")
-                }
-            }
-        }
-
-        // 5. Currency, Default Cheki Price (HK$70), & Default Monthly Budget
+        // 3. Currency, Default Cheki Price (HK$70), & Default Monthly Budget
         item {
             SettingsCard(title = "花費幣別、預設單價與月預算", icon = Icons.Default.Savings) {
                 Text("顯示幣別", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
@@ -499,7 +392,184 @@ fun SettingsScreen(
             }
         }
 
-        // 6. About, Auto-Update & Author Info (milo / IG: milo.160)
+        // 5. Hidden / Archived Idols Management (Blacklist)
+        item {
+            SettingsCard(title = "典藏／隱藏成員管理（黑名單）", icon = Icons.Default.VisibilityOff) {
+                Text(
+                    "手動選擇特定成員進行典藏隱藏。隱藏後她的頭像與紀錄不會出現在首頁、日曆、成員清單、統計排行與分享圖卡中，但總 Cheki 張數與總花費不會扣掉。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+
+                FilledTonalButton(
+                    onClick = { showHideMemberPicker = true },
+                    enabled = visibleMembers.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Default.PersonOff, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("選擇要隱藏的成員", fontWeight = FontWeight.Bold)
+                }
+
+                if (hiddenMembers.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { expandHiddenList = !expandHiddenList }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "已典藏隱藏 ${hiddenMembers.size} 位成員（點擊${if (expandHiddenList) "收起" else "管理／恢復"}）",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Icon(
+                                imageVector = if (expandHiddenList) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    if (expandHiddenList) {
+                        Spacer(Modifier.height(8.dp))
+                        hiddenMembers.forEach { member ->
+                            val groupName = member.groupId?.let { state.groupMap[it]?.name }.orEmpty()
+                            val cnt = countByMember[member.id] ?: 0
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                MemberAvatar(member = member, size = 38.dp, borderWidth = 2.dp)
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(member.name, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        text = buildString {
+                                            if (groupName.isNotBlank()) append("$groupName · ")
+                                            append("${FormatUtils.number(cnt)} 張")
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                TextButton(onClick = { viewModel.setMemberHidden(member, false) }) {
+                                    Text("恢復顯示", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                        if (hiddenMembers.size > 1) {
+                            Spacer(Modifier.height(6.dp))
+                            TextButton(
+                                onClick = {
+                                    viewModel.setMembersHidden(hiddenMembers.map { it.id }.toSet(), false)
+                                    expandHiddenList = false
+                                },
+                                modifier = Modifier.align(Alignment.End)
+                            ) {
+                                Text("全部恢復顯示")
+                            }
+                        }
+                    }
+                } else {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "目前沒有隱藏任何成員",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        // 6. Dedicated Local Backup & Restore (Moved near bottom!)
+        item {
+            SettingsCard(title = "資料備份與還原（支援重新匯入）", icon = Icons.Default.Backup) {
+                Text(
+                    "可一鍵將全部紀錄、成員頭像、拍立得照片與個人設定存成 .zip 備份檔到手機（或雲端硬碟），日後換機或重裝即可直接選檔完整還原！也支援直接重新匯入 .csv 報表與 Chekiroku 的 .chekiroku 備份檔。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(12.dp))
+
+                // Primary: Save full ZIP backup directly to phone storage
+                Button(
+                    onClick = onSaveZipBackup,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Default.SaveAlt, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("建立完整備份並儲存到手機 (.zip)", fontWeight = FontWeight.Bold)
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                // Restore / Re-import (.zip / .csv / .chekiroku)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(
+                        onClick = { onPickImportFile(true) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("還原備份（覆蓋）", fontWeight = FontWeight.Bold)
+                    }
+                    FilledTonalButton(
+                        onClick = { onPickImportFile(false) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.MergeType, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("匯入合併", fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                // Secondary: Save CSV to phone / Share ZIP
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onSaveCsvBackup,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("儲存 CSV 到手機")
+                    }
+                    OutlinedButton(
+                        onClick = { viewModel.exportBackupAndShare() },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("分享備份檔")
+                    }
+                }
+            }
+        }
+
+        // 7. About, Auto-Update & Author Info (milo / IG: milo.160)
         item {
             SettingsCard(title = "關於 Cheki miLog 與更新", icon = Icons.Default.Info) {
                 Row(
@@ -584,84 +654,16 @@ fun SettingsScreen(
         }
     }
 
-    // Category Editor + Batch Backfill Dialog
-    if (showCreateCategory || editingCategory != null) {
-        val cat = editingCategory
-        var name by remember { mutableStateOf(cat?.name.orEmpty()) }
-        var priceText by remember { mutableStateOf(if ((cat?.defaultUnitPrice ?: 0) > 0) cat!!.defaultUnitPrice.toString() else "") }
-        AlertDialog(
-            onDismissRequest = {
-                showCreateCategory = false
-                editingCategory = null
-            },
-            title = { Text(if (cat != null) "編輯分類與歷史單價" else "新增分類") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text("分類名稱") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = priceText,
-                        onValueChange = { priceText = it.filter { c -> c.isDigit() } },
-                        label = { Text("預設單張價格 (${state.settings.currencySymbol})") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (cat != null) {
-                        val parsedPrice = priceText.toIntOrNull() ?: 0
-                        if (parsedPrice > 0) {
-                            OutlinedButton(
-                                onClick = {
-                                    viewModel.saveCategory(name, parsedPrice, cat)
-                                    viewModel.applyCategoryPriceToHistory(cat.id, parsedPrice, overwriteExisting = false)
-                                    editingCategory = null
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("套用 ${state.settings.currencySymbol}$parsedPrice 至所有「未填價」舊紀錄")
-                            }
-                            TextButton(
-                                onClick = {
-                                    viewModel.saveCategory(name, parsedPrice, cat)
-                                    viewModel.applyCategoryPriceToHistory(cat.id, parsedPrice, overwriteExisting = true)
-                                    editingCategory = null
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("覆寫此分類「全部」歷史紀錄單價")
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    enabled = name.isNotBlank(),
-                    onClick = {
-                        viewModel.saveCategory(name, priceText.toIntOrNull() ?: 0, cat)
-                        showCreateCategory = false
-                        editingCategory = null
-                    }
-                ) { Text("儲存") }
-            },
-            dismissButton = {
-                Row {
-                    if (cat != null && state.categories.size > 1) {
-                        TextButton(onClick = {
-                            viewModel.deleteCategory(cat)
-                            editingCategory = null
-                        }) { Text("刪除", color = MaterialTheme.colorScheme.error) }
-                    }
-                    TextButton(onClick = {
-                        showCreateCategory = false
-                        editingCategory = null
-                    }) { Text("取消") }
-                }
+    // Multi-select Picker to Hide / Archive Members
+    if (showHideMemberPicker) {
+        HiddenMemberPickerDialog(
+            members = visibleMembers,
+            groupMap = state.groupMap,
+            countByMember = countByMember,
+            onDismiss = { showHideMemberPicker = false },
+            onConfirm = { ids ->
+                viewModel.setMembersHidden(ids, true)
+                showHideMemberPicker = false
             }
         )
     }
@@ -742,6 +744,104 @@ fun SettingsScreen(
             }
         )
     }
+}
+
+@Composable
+private fun HiddenMemberPickerDialog(
+    members: List<MemberEntity>,
+    groupMap: Map<Long, GroupEntity>,
+    countByMember: Map<Long, Int>,
+    onDismiss: () -> Unit,
+    onConfirm: (Set<Long>) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val selectedIds = remember { mutableStateListOf<Long>() }
+    val sorted = remember(members, countByMember) {
+        members.sortedWith(
+            compareByDescending<MemberEntity> { countByMember[it.id] ?: 0 }
+                .thenBy { it.name.lowercase() }
+        )
+    }
+    val filtered = remember(sorted, query, groupMap) {
+        if (query.isBlank()) sorted
+        else sorted.filter { m ->
+            m.name.contains(query, ignoreCase = true) ||
+                (m.groupId?.let { groupMap[it]?.name }?.contains(query, ignoreCase = true) == true)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("選擇要典藏隱藏的成員") },
+        text = {
+            Column(modifier = Modifier.heightIn(max = 420.dp)) {
+                Text(
+                    "勾選的成員將從所有可見畫面隱藏，總 Cheki 張數與花費不會扣掉。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("搜尋成員或團體...") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(filtered, key = { it.id }) { m ->
+                        val checked = m.id in selectedIds
+                        val groupName = m.groupId?.let { groupMap[it]?.name }.orEmpty()
+                        val cnt = countByMember[m.id] ?: 0
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    if (checked) selectedIds.remove(m.id) else selectedIds.add(m.id)
+                                }
+                                .padding(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = {
+                                    if (checked) selectedIds.remove(m.id) else selectedIds.add(m.id)
+                                }
+                            )
+                            MemberAvatar(member = m, size = 36.dp, borderWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(m.name, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = buildString {
+                                        if (groupName.isNotBlank()) append("$groupName · ")
+                                        append("${FormatUtils.number(cnt)} 張")
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = selectedIds.isNotEmpty(),
+                onClick = { onConfirm(selectedIds.toSet()) }
+            ) {
+                Text("確認隱藏 (${selectedIds.size})")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        }
+    )
 }
 
 @Composable
