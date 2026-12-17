@@ -604,7 +604,7 @@ object BackupManager {
     ): File = withContext(Dispatchers.IO) {
         val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
         val stamp = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"))
-        val outFile = File(exportDir, "Cheki_miLog_backup_$stamp.zip")
+        val outFile = File(exportDir, "Chekmilog_backup_$stamp.zip")
         FileOutputStream(outFile).use { fos ->
             writeChekiLogBackupToStream(dao, prefs, fos)
         }
@@ -639,7 +639,7 @@ object BackupManager {
 
         val root = JSONObject()
         root.put("format", "chekilog")
-        root.put("appName", "Cheki miLog")
+        root.put("appName", "Chekmilog")
         root.put("version", 2)
         root.put("exportedAt", System.currentTimeMillis())
 
@@ -994,7 +994,7 @@ object BackupManager {
         }
 
         return ImportSummary(
-            sourceFormat = "Cheki miLog 完整備份 (.zip)",
+            sourceFormat = "Chekmilog 完整備份 (.zip)",
             groupCount = groups.size,
             memberCount = members.size,
             categoryCount = categories.size,
@@ -1178,7 +1178,7 @@ object BackupManager {
     suspend fun exportCsv(context: Context, dao: ChekiDao, defaultChekiPrice: Int = 70): File = withContext(Dispatchers.IO) {
         val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
         val stamp = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"))
-        val outFile = File(exportDir, "Cheki_miLog_records_$stamp.csv")
+        val outFile = File(exportDir, "Chekmilog_records_$stamp.csv")
         outFile.writeText(buildCsvContent(dao, defaultChekiPrice), Charsets.UTF_8)
         outFile
     }

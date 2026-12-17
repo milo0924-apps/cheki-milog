@@ -579,7 +579,7 @@ class ChekiViewModel(application: Application) : AndroidViewModel(application) {
             runCatching {
                 BackupManager.exportChekiLogBackup(app, dao, prefs)
             }.onSuccess { file ->
-                ShareCardRenderer.shareFile(app, file, "application/zip", "分享 Cheki miLog 完整備份")
+                ShareCardRenderer.shareFile(app, file, "application/zip", "分享 Chekmilog 完整備份")
             }.onFailure { err ->
                 showMessage("備份匯出失敗：${err.message}")
             }
@@ -591,7 +591,7 @@ class ChekiViewModel(application: Application) : AndroidViewModel(application) {
             runCatching {
                 BackupManager.exportCsv(app, dao, uiState.value.settings.defaultChekiPrice)
             }.onSuccess { file ->
-                ShareCardRenderer.shareFile(app, file, "text/csv", "分享 Cheki miLog CSV 報表")
+                ShareCardRenderer.shareFile(app, file, "text/csv", "分享 Chekmilog CSV 報表")
             }.onFailure { err ->
                 showMessage("CSV 匯出失敗：${err.message}")
             }

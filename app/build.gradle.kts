@@ -15,8 +15,8 @@ android {
         applicationId = "com.chekilog.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.6.1"
+        versionCode = 10
+        versionName = "1.6.2"
 
         buildConfigField("String", "GITHUB_OWNER", "\"milo0924-apps\"")
         buildConfigField("String", "GITHUB_REPO", "\"cheki-milog\"")

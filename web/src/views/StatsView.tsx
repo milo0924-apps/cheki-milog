@@ -310,7 +310,7 @@ export const StatsView: React.FC<{
     if (!lastCanvas) return;
     lastCanvas.toBlob((blob) => {
       if (blob) {
-        triggerDownload(blob, `Cheki_miLog_${Date.now()}.png`);
+        triggerDownload(blob, `Chekmilog_${Date.now()}.png`);
         onNotify('已下載高解析 SNS 分享圖卡！');
       }
     }, 'image/png');
@@ -320,9 +320,9 @@ export const StatsView: React.FC<{
     if (!lastCanvas) return;
     const blob: Blob | null = await new Promise((res) => lastCanvas.toBlob(res, 'image/png'));
     if (!blob) return;
-    const file = new File([blob], 'Cheki_miLog_card.png', { type: 'image/png' });
+    const file = new File([blob], 'Chekmilog_card.png', { type: 'image/png' });
     if (navigator.share && navigator.canShare?.({ files: [file] })) {
-      await navigator.share({ files: [file], title: 'Cheki miLog 成果分享' });
+      await navigator.share({ files: [file], title: 'Chekmilog 成果分享' });
     } else {
       handleDownloadCard();
     }

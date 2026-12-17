@@ -231,7 +231,7 @@ fun SettingsScreen(
         item {
             SettingsCard(title = "應援色 App 桌面圖示", icon = Icons.Default.Apps) {
                 Text(
-                    "點擊切換手機主畫面的 Cheki miLog 應援色圖示（切換後部分手機桌面需數秒更新圖示）。",
+                    "點擊切換手機主畫面的 Chekmilog 應援色圖示（切換後部分手機桌面需數秒更新圖示）。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -571,7 +571,7 @@ fun SettingsScreen(
 
         // 7. About, Auto-Update & Author Info (milo / IG: milo.160)
         item {
-            SettingsCard(title = "關於 Cheki miLog 與更新", icon = Icons.Default.Info) {
+            SettingsCard(title = "關於 Chekmilog 與更新", icon = Icons.Default.Info) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -579,7 +579,7 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            "Cheki miLog v${BuildConfig.VERSION_NAME}",
+                            "Chekmilog v${BuildConfig.VERSION_NAME}",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )

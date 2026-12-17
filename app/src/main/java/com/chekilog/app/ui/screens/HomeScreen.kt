@@ -235,7 +235,7 @@ fun HomeScreen(
                             modifier = Modifier.size(44.dp)
                         )
                         Text(
-                            "歡迎使用 Cheki miLog！",
+                            "歡迎使用 Chekmilog！",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )

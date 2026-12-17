@@ -218,7 +218,7 @@ function importChekiLogJson(
   return {
     data: finalData,
     summary: {
-      sourceFormat: 'Cheki miLog 完整備份 (.zip)',
+      sourceFormat: 'Chekmilog 完整備份 (.zip)',
       groupCount: groups.length,
       memberCount: members.length,
       categoryCount: categories.length,
@@ -766,7 +766,7 @@ export async function buildZipBackupBlob(data: ChekiAppData): Promise<Blob> {
   const zip = new JSZip();
   const root = {
     format: 'chekilog',
-    appName: 'Cheki miLog',
+    appName: 'Chekmilog',
     version: 2,
     exportedAt: Date.now(),
     settings: data.settings,
@@ -804,7 +804,7 @@ export async function buildZipBackupBlob(data: ChekiAppData): Promise<Blob> {
 export async function exportZipBackup(data: ChekiAppData): Promise<void> {
   const outBlob = await buildZipBackupBlob(data);
   const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-  triggerDownload(outBlob, `Cheki_miLog_backup_${stamp}.zip`);
+  triggerDownload(outBlob, `Chekmilog_backup_${stamp}.zip`);
 }
 
 export function exportCsvBackup(data: ChekiAppData): void {
@@ -843,7 +843,7 @@ export function exportCsvBackup(data: ChekiAppData): void {
 
   const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
   const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-  triggerDownload(blob, `Cheki_miLog_records_${stamp}.csv`);
+  triggerDownload(blob, `Chekmilog_records_${stamp}.csv`);
 }
 
 export function triggerDownload(blob: Blob, filename: string): void {

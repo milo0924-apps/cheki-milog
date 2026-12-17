@@ -1,6 +1,6 @@
 {
-  "name": "Cheki miLog 拍立得手帳",
-  "short_name": "Cheki miLog",
+  "name": "Chekmilog 拍立得手帳",
+  "short_name": "Chekmilog",
   "description": "專為地下偶像推し活打造的拍立得紀錄與花費手帳（作者 milo）",
   "start_url": "/",
   "display": "standalone",

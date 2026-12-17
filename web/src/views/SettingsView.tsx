@@ -489,7 +489,7 @@ export const SettingsView: React.FC<{
           <Download className="w-5 h-5 accent-text" /> 資料備份與還原（與 Android 版 100% 互通）
         </div>
         <p className="text-xs text-slate-500 leading-relaxed">
-          網頁版匯出的 <code className="font-semibold">.zip</code> 與 Android 版 Cheki miLog
+          網頁版匯出的 <code className="font-semibold">.zip</code> 與 Android 版 Chekmilog
           完全相容！可直接將手機備份匯入網頁大螢幕編輯，再匯出 <code className="font-semibold">.zip</code>{' '}
           傳回手機還原；同時也支援匯入舊版拍立得備份檔與 <code className="font-semibold">.csv</code>。
         </p>
@@ -527,7 +527,7 @@ export const SettingsView: React.FC<{
       <section className="rounded-3xl p-5 bg-white dark:bg-[#181a24] border border-slate-200/70 dark:border-slate-800 space-y-4">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2 font-bold text-base">
-            <Info className="w-5 h-5 accent-text" /> 關於 Cheki miLog Web
+            <Info className="w-5 h-5 accent-text" /> 關於 Chekmilog Web
           </div>
           {latestApk && (
             <a
@@ -540,7 +540,7 @@ export const SettingsView: React.FC<{
         </div>
 
         <p className="text-xs text-slate-500">
-          Cheki miLog Web v1.6.1 · 純瀏覽器本機儲存（IndexedDB）＋ Google Drive 專屬自動同步 · 無廣告
+          Chekmilog Web v1.6.2 · 純瀏覽器本機儲存（IndexedDB）＋ Google Drive 專屬自動同步 · 無廣告
         </p>
 
         <button

@@ -66,7 +66,7 @@ const WELCOME_STORAGE_KEY = 'cheki_milog_welcome_v1';
 const FALLBACK_RELEASES_URL = 'https://github.com/milo0924-apps/cheki-milog/releases/latest';
 
 const BOTTOM_NAV_ITEMS: Array<{ id: MainTab; label: string; title: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { id: 'home', label: '紀錄', title: 'Cheki miLog', icon: LayoutGrid },
+  { id: 'home', label: '紀錄', title: 'Chekmilog', icon: LayoutGrid },
   { id: 'calendar', label: '日曆', title: '推し活日曆', icon: CalendarDays },
   { id: 'members', label: '成員', title: '成員與團體', icon: Users },
   { id: 'stats', label: '統計', title: '統計、花費與分享', icon: BarChart3 },
@@ -167,7 +167,7 @@ export default function App() {
     const a = document.createElement('a');
     a.href = url;
     if (latestApk?.url) {
-      a.download = `Cheki_miLog_${latestApk.tag}.apk`;
+      a.download = `Chekmilog_${latestApk.tag}.apk`;
     } else {
       a.target = '_blank';
       a.rel = 'noreferrer';
@@ -662,7 +662,7 @@ export default function App() {
   if (!loaded) {
     return (
       <div className="min-h-screen flex items-center justify-center text-sm font-semibold text-slate-500">
-        載入 Cheki miLog 中...
+        載入 Chekmilog 中...
       </div>
     );
   }
@@ -677,7 +677,7 @@ export default function App() {
               <Camera className="w-5 h-5" />
             </div>
             <div>
-              <div className="font-black text-lg leading-tight">Cheki miLog</div>
+              <div className="font-black text-lg leading-tight">Chekmilog</div>
               <div className="text-[11px] text-slate-500">推し活拍立得手帳 · by milo</div>
             </div>
           </div>
@@ -894,7 +894,7 @@ export default function App() {
               onOpenGuide={() => setTab('guide')}
               onExportZip={() => {
                 exportZipBackup(data)
-                  .then(() => notify('已匯出 Cheki miLog 完整備份 (.zip)！'))
+                  .then(() => notify('已匯出 Chekmilog 完整備份 (.zip)！'))
                   .catch((e) => notify(`匯出失敗：${e.message}`));
               }}
               onExportCsv={() => {
@@ -1174,7 +1174,7 @@ export default function App() {
           <div className="bg-white dark:bg-[#181a24] w-full max-w-md max-h-[90vh] rounded-3xl overflow-hidden shadow-2xl flex flex-col">
             <div className="accent-gradient px-5 py-4 text-white flex items-center justify-between">
               <div className="flex items-center gap-2 font-extrabold text-base">
-                <Sparkles className="w-5 h-5" /> 歡迎使用 Cheki miLog！
+                <Sparkles className="w-5 h-5" /> 歡迎使用 Chekmilog！
               </div>
               <button
                 type="button"

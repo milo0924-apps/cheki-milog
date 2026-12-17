@@ -168,7 +168,7 @@ export const HomeView: React.FC<{
           <div className="w-12 h-12 rounded-2xl accent-bg/15 mx-auto flex items-center justify-center accent-text">
             <Plus className="w-6 h-6" />
           </div>
-          <h3 className="text-base font-extrabold">歡迎使用 Cheki miLog！開始記錄你的推し活</h3>
+          <h3 className="text-base font-extrabold">歡迎使用 Chekmilog！開始記錄你的推し活</h3>
           <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
             你可以直接新增第一筆拍立得紀錄，或選擇匯入原有的備份檔（支援{' '}
             <code className="font-semibold">.zip</code>、<code className="font-semibold">.csv</code>{' '}

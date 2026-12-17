@@ -181,9 +181,9 @@ object ShareCardRenderer {
         }
         val pageCount = getTotalPages(config)
         val footerText = if (pageCount > 1 && !config.showAllInOneCard) {
-            "Cheki miLog · 第 ${config.pageIndex + 1} / $pageCount 頁"
+            "Chekmilog · 第 ${config.pageIndex + 1} / $pageCount 頁"
         } else {
-            "Cheki miLog"
+            "Chekmilog"
         }
         canvas.drawText(footerText, width / 2f, height - 36f, footerPaint)
         bmp

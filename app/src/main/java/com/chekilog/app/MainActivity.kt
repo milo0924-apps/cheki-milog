@@ -158,12 +158,12 @@ private fun ChekiLogRoot(viewModel: ChekiViewModel) {
 
     fun launchSaveZipBackup() {
         val stamp = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"))
-        saveZipBackupLauncher.launch("Cheki_miLog_backup_$stamp.zip")
+        saveZipBackupLauncher.launch("Chekmilog_backup_$stamp.zip")
     }
 
     fun launchSaveCsvBackup() {
         val stamp = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"))
-        saveCsvBackupLauncher.launch("Cheki_miLog_records_$stamp.csv")
+        saveCsvBackupLauncher.launch("Chekmilog_records_$stamp.csv")
     }
 
     Scaffold(
@@ -178,7 +178,7 @@ private fun ChekiLogRoot(viewModel: ChekiViewModel) {
                         )
                         Text(
                             text = when (currentTab) {
-                                MainTab.HOME -> "Cheki miLog"
+                                MainTab.HOME -> "Chekmilog"
                                 MainTab.CALENDAR -> "推し活日曆"
                                 MainTab.MEMBERS -> "成員與團體"
                                 MainTab.STATS -> "統計、花費與分享"

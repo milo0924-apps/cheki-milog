@@ -1,4 +1,4 @@
-name: Build & Release Cheki miLog APK
+name: Build & Release Chekmilog APK
 
 on:
   push:
@@ -63,20 +63,20 @@ jobs:
       - name: Prepare named APK artifact
         run: |
           mkdir -p release-output
-          cp app/build/outputs/apk/release/app-release.apk "release-output/Cheki_miLog_${{ steps.version.outputs.tag }}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "release-output/Chekmilog_${{ steps.version.outputs.tag }}.apk"
           ls -lh release-output/
 
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Cheki_miLog_${{ steps.version.outputs.tag }}
+          name: Chekmilog_${{ steps.version.outputs.tag }}
           path: release-output/*.apk
 
       - name: Publish GitHub Release with APK
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
-          name: Cheki miLog ${{ steps.version.outputs.tag }}
+          name: Chekmilog ${{ steps.version.outputs.tag }}
           generate_release_notes: true
           make_latest: true
           files: release-output/*.apk

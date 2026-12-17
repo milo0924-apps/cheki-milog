@@ -407,7 +407,7 @@ export async function renderShareCardCanvas(opts: ShareCardOptions): Promise<HTM
   ctx.textAlign = 'center';
   ctx.fillStyle = textSecondary;
   ctx.font = '700 26px system-ui, sans-serif';
-  ctx.fillText('Cheki miLog · by milo (@milo.160)', width / 2, height - 36);
+  ctx.fillText('Chekmilog · by milo (@milo.160)', width / 2, height - 36);
 
   return canvas;
 }

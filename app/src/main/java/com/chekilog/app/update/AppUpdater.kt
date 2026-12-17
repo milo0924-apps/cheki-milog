@@ -122,7 +122,7 @@ object AppUpdater {
             mkdirs()
             listFiles()?.forEach { it.delete() }
         }
-        val outFile = File(updatesDir, "Cheki_miLog_${release.versionName}.apk")
+        val outFile = File(updatesDir, "Chekmilog_${release.versionName}.apk")
 
         var currentUrl = release.apkDownloadUrl
         var redirects = 0

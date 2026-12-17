@@ -58,7 +58,7 @@ export const GuideView: React.FC<{
           <Sparkles className="w-3.5 h-3.5" /> 安裝與使用說明欄
         </div>
         <h2 className="text-xl sm:text-2xl font-black tracking-tight">
-          把 Cheki miLog 變成手機專屬 App！
+          把 Chekmilog 變成手機專屬 App！
         </h2>
         <p className="text-xs sm:text-sm text-white/90 leading-relaxed">
           無論是 iPhone（Apple）還是 Android 手機，都可以像一般 App 一樣直接從桌面開啟，支援離線紀錄、花費統計與 Google 帳號跨裝置自動同步。
@@ -147,7 +147,7 @@ export const GuideView: React.FC<{
                 <CheckCircle2 className="w-4 h-4 text-emerald-500" /> 點擊右上角「加入」即完成！
               </div>
               <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                名稱保持 <strong>Cheki miLog</strong> 並點右上角「<strong>加入</strong>」。回到 iPhone 主畫面就能看到粉紅色拍立得 App 圖示，點開即為全螢幕 App 介面！
+                名稱保持 <strong>Chekmilog</strong> 並點右上角「<strong>加入</strong>」。回到 iPhone 主畫面就能看到粉紅色拍立得 App 圖示，點開即為全螢幕 App 介面！
               </p>
             </div>
           </div>
@@ -189,7 +189,7 @@ export const GuideView: React.FC<{
         </div>
 
         <ol className="text-xs text-slate-600 dark:text-slate-300 space-y-1.5 list-decimal list-inside bg-slate-50 dark:bg-slate-900/70 rounded-2xl p-3.5">
-          <li>點擊上方按鈕下載最新 <code className="font-semibold">Cheki_miLog.apk</code> 安裝檔。</li>
+          <li>點擊上方按鈕下載最新 <code className="font-semibold">Chekmilog.apk</code> 安裝檔。</li>
           <li>下載完成後，點擊瀏覽器通知或「下載項目」中的 APK 檔即可開始安裝（首次安裝若系統詢問「允許安裝未知應用程式」，開啟允許即可）。</li>
           <li>安裝完成後，日後有新版本時打開 App 就會自動跳出更新提示並直接安裝！</li>
         </ol>
