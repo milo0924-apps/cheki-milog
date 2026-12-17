@@ -252,6 +252,12 @@ private fun ChekiLogRoot(viewModel: ChekiViewModel) {
             when (currentTab) {
                 MainTab.HOME -> HomeScreen(
                     state = state,
+                    onAddRecord = {
+                        editingRecord = null
+                        editorInitialMemberId = null
+                        editorInitialDate = LocalDate.now()
+                        showRecordEditor = true
+                    },
                     onEditRecord = { rec ->
                         editingRecord = rec
                         showRecordEditor = true
@@ -416,7 +422,7 @@ private fun ChekiLogRoot(viewModel: ChekiViewModel) {
             icon = { Icon(Icons.Default.CloudDownload, contentDescription = null) },
             title = { Text("匯入外部備份檔案？") },
             text = {
-                Text("偵測到您透過檔案開啟了備份檔（.chekiroku 或 .zip）。請選擇要「覆蓋匯入」或「增量合併」到目前的紀錄中：")
+                Text("偵測到您透過檔案開啟了備份檔。請選擇要「覆蓋匯入」或「增量合併」到目前的紀錄中：")
             },
             confirmButton = {
                 Button(onClick = { viewModel.importBackup(extUri, replaceExisting = true) }) {
@@ -471,7 +477,7 @@ private fun ChekiLogRoot(viewModel: ChekiViewModel) {
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "小提示：Chekiroku 原本不含花費金額，您可至「設定 → 分類與歷史單價套用」一鍵補齊所有舊紀錄的單張價格！",
+                        "小提示：若匯入的舊紀錄未包含單張價錢，系統會自動套用「設定 → 預設 Cheki 單張價錢」為您計算累積花費！",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

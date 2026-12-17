@@ -500,7 +500,7 @@ fun SettingsScreen(
         item {
             SettingsCard(title = "資料備份與還原（支援重新匯入）", icon = Icons.Default.Backup) {
                 Text(
-                    "可一鍵將全部紀錄、成員頭像、拍立得照片與個人設定存成 .zip 備份檔到手機（或雲端硬碟），日後換機或重裝即可直接選檔完整還原！也支援直接重新匯入 .csv 報表與 Chekiroku 的 .chekiroku 備份檔。",
+                    "可一鍵將全部紀錄、成員頭像、拍立得照片與個人設定存成 .zip 備份檔到手機（或雲端硬碟），日後換機或重裝即可直接選檔完整還原！也支援直接重新匯入 .csv 報表與舊版拍立得備份檔。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -611,7 +611,7 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "純本地離線儲存 · 無廣告 · 支援本機 .zip / .csv 備份還原與 Chekiroku (.chekiroku) 紀錄轉移",
+                    "純本地離線儲存 · 無廣告 · 支援本機 .zip / .csv 備份還原與舊紀錄匯入",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

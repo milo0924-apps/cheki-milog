@@ -11,6 +11,11 @@ import {
   X,
   Cloud,
   RefreshCw,
+  BookOpen,
+  Smartphone,
+  Download,
+  ArrowRight,
+  Sparkles,
 } from 'lucide-react';
 import {
   ChekiAppData,
@@ -45,6 +50,7 @@ import { CalendarView } from './views/CalendarView';
 import { MembersView } from './views/MembersView';
 import { StatsView } from './views/StatsView';
 import { SettingsView } from './views/SettingsView';
+import { GuideView, LatestApkInfo } from './views/GuideView';
 import {
   ExpenseModal,
   MemberDetailModal,
@@ -54,14 +60,22 @@ import {
   SamePersonModal,
 } from './components/Modals';
 
-type MainTab = 'home' | 'calendar' | 'members' | 'stats' | 'settings';
+type MainTab = 'home' | 'calendar' | 'members' | 'stats' | 'settings' | 'guide';
 
-const NAV_ITEMS: Array<{ id: MainTab; label: string; title: string; icon: React.ComponentType<{ className?: string }> }> = [
+const WELCOME_STORAGE_KEY = 'cheki_milog_welcome_v1';
+const FALLBACK_RELEASES_URL = 'https://github.com/milo0924-apps/cheki-milog/releases/latest';
+
+const BOTTOM_NAV_ITEMS: Array<{ id: MainTab; label: string; title: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'home', label: '紀錄', title: 'Cheki miLog', icon: LayoutGrid },
   { id: 'calendar', label: '日曆', title: '推し活日曆', icon: CalendarDays },
   { id: 'members', label: '成員', title: '成員與團體', icon: Users },
   { id: 'stats', label: '統計', title: '統計、花費與分享', icon: BarChart3 },
   { id: 'settings', label: '設定', title: '設定與備份', icon: Settings },
+];
+
+const SIDEBAR_NAV_ITEMS: Array<{ id: MainTab; label: string; title: string; icon: React.ComponentType<{ className?: string }> }> = [
+  ...BOTTOM_NAV_ITEMS,
+  { id: 'guide', label: '說明', title: '安裝與使用說明', icon: BookOpen },
 ];
 
 export default function App() {
@@ -109,6 +123,64 @@ export default function App() {
   const [detailMemberId, setDetailMemberId] = useState<number | null>(null);
   const [showSamePersonModal, setShowSamePersonModal] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [latestApk, setLatestApk] = useState<LatestApkInfo | null>(null);
+  const [showWelcomeModal, setShowWelcomeModal] = useState<boolean>(() => {
+    try {
+      const isStandalone =
+        window.matchMedia?.('(display-mode: standalone)').matches || (window.navigator as any).standalone === true;
+      if (isStandalone) return false;
+      return !localStorage.getItem(WELCOME_STORAGE_KEY);
+    } catch {
+      return false;
+    }
+  });
+
+  const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const isAndroid = /Android/i.test(navigator.userAgent);
+
+  const dismissWelcomeModal = () => {
+    try {
+      localStorage.setItem(WELCOME_STORAGE_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+    setShowWelcomeModal(false);
+  };
+
+  useEffect(() => {
+    fetch('https://api.github.com/repos/milo0924-apps/cheki-milog/releases/latest', {
+      headers: { Accept: 'application/vnd.github+json' },
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!json) return;
+        const apk = (json.assets ?? []).find((a: any) => String(a.name ?? '').endsWith('.apk'));
+        if (apk?.browser_download_url) {
+          setLatestApk({ tag: json.tag_name, url: apk.browser_download_url });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleDownloadAndroidApk = () => {
+    const url = latestApk?.url ?? FALLBACK_RELEASES_URL;
+    const a = document.createElement('a');
+    a.href = url;
+    if (latestApk?.url) {
+      a.download = `Cheki_miLog_${latestApk.tag}.apk`;
+    } else {
+      a.target = '_blank';
+      a.rel = 'noreferrer';
+    }
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    notify(
+      latestApk
+        ? `已開始下載 Android APK (${latestApk.tag})，下載完成後點擊檔案即可安裝！`
+        : '已開啟最新 Android APK 下載頁面！'
+    );
+  };
 
   const quickImportRef = useRef<HTMLInputElement | null>(null);
 
@@ -585,7 +657,7 @@ export default function App() {
   };
 
   const detailMember = detailMemberId != null ? data.members.find((m) => m.id === detailMemberId) ?? null : null;
-  const activeNav = NAV_ITEMS.find((n) => n.id === tab)!;
+  const activeNav = SIDEBAR_NAV_ITEMS.find((n) => n.id === tab)!;
 
   if (!loaded) {
     return (
@@ -618,7 +690,7 @@ export default function App() {
           </button>
 
           <nav className="space-y-1">
-            {NAV_ITEMS.map((item) => {
+            {SIDEBAR_NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = tab === item.id;
               return (
@@ -662,6 +734,18 @@ export default function App() {
           </div>
           <div className="flex items-center gap-2">
             <button
+              onClick={() => setTab('guide')}
+              className={`lg:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-bold transition ${
+                tab === 'guide'
+                  ? 'accent-bg text-white border-transparent'
+                  : 'bg-white dark:bg-[#181a24] border-slate-200 dark:border-slate-800 hover:opacity-85'
+              }`}
+              title="安裝與使用說明"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>說明</span>
+            </button>
+            <button
               onClick={() => (syncState.user ? handleSyncNow() : setTab('settings'))}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-[#181a24] border border-slate-200 dark:border-slate-800 text-xs font-bold hover:opacity-85"
               title={syncState.user ? `已登入 ${syncState.user.email}，點擊立即同步` : '登入 Google 自動同步'}
@@ -689,6 +773,7 @@ export default function App() {
             <HomeView
               data={data}
               imageUrls={imageUrls}
+              onAddRecord={() => setRecordModal({ open: true, initialDay: todayEpochDay() })}
               onEditRecord={(rec) => setRecordModal({ open: true, editing: rec })}
               onAddExpense={() => setExpenseModal({ open: true, initialDay: todayEpochDay(), initialTitle: '門票' })}
               onEditExpense={(exp) => setExpenseModal({ open: true, editing: exp })}
@@ -791,6 +876,7 @@ export default function App() {
             <SettingsView
               data={data}
               imageUrls={imageUrls}
+              latestApk={latestApk}
               syncState={syncState}
               isSyncing={isSyncing}
               onGoogleSignIn={handleGoogleSignIn}
@@ -805,6 +891,7 @@ export default function App() {
               }}
               onUpdateSettings={(patch) => updateData((p) => ({ ...p, settings: { ...p.settings, ...patch } }))}
               onSetMembersHidden={handleSetMembersHidden}
+              onOpenGuide={() => setTab('guide')}
               onExportZip={() => {
                 exportZipBackup(data)
                   .then(() => notify('已匯出 Cheki miLog 完整備份 (.zip)！'))
@@ -846,12 +933,26 @@ export default function App() {
               }}
             />
           )}
+
+          {tab === 'guide' && (
+            <GuideView
+              latestApk={latestApk}
+              onDownloadAndroidApk={handleDownloadAndroidApk}
+              onAddRecord={() => {
+                setTab('home');
+                setRecordModal({ open: true, initialDay: todayEpochDay() });
+              }}
+              onQuickImport={() => quickImportRef.current?.click()}
+              onGoSettings={() => setTab('settings')}
+              onShowWelcomeAgain={() => setShowWelcomeModal(true)}
+            />
+          )}
         </main>
       </div>
 
       {/* Mobile Bottom Nav */}
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-[#141620]/95 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800/80 grid grid-cols-5 py-1.5">
-        {NAV_ITEMS.map((item) => {
+        {BOTTOM_NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = tab === item.id;
           return (
@@ -1061,6 +1162,115 @@ export default function App() {
                 className="w-full py-2 text-xs text-slate-400 font-semibold"
               >
                 稍後決定
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* First-Launch App Install Recommendation Modal */}
+      {showWelcomeModal && (
+        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#181a24] w-full max-w-md max-h-[90vh] rounded-3xl overflow-hidden shadow-2xl flex flex-col">
+            <div className="accent-gradient px-5 py-4 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2 font-extrabold text-base">
+                <Sparkles className="w-5 h-5" /> 歡迎使用 Cheki miLog！
+              </div>
+              <button
+                type="button"
+                onClick={dismissWelcomeModal}
+                className="p-1.5 rounded-xl bg-white/15 hover:bg-white/25"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-3.5">
+              <p className="text-xs text-slate-500 leading-relaxed">
+                為了享有最流暢、全螢幕且更方便開啟的推し活紀錄體驗，推薦依你的手機選擇以下方式使用：
+              </p>
+
+              {/* Show matching OS card first */}
+              {(isAndroid ? (['android', 'ios'] as const) : (['ios', 'android'] as const)).map((platform) =>
+                platform === 'ios' ? (
+                  <div
+                    key="ios"
+                    className={`rounded-2xl p-4 border space-y-2.5 ${
+                      isIOS
+                        ? 'border-pink-400/70 bg-pink-500/5'
+                        : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="font-extrabold text-sm flex items-center gap-1.5">
+                        <Smartphone className="w-4 h-4 accent-text" /> iPhone / iPad（Apple 用戶）
+                      </div>
+                      {isIOS && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full accent-bg text-white">
+                          你的裝置推薦
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                      推薦透過 Safari「<strong>加入主畫面</strong>」將網頁版改為獨立 App 使用，免網址列、全螢幕體驗更佳！
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        dismissWelcomeModal();
+                        setTab('guide');
+                      }}
+                      className="w-full py-2.5 px-3.5 rounded-xl accent-bg text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 shadow-xs hover:opacity-95"
+                    >
+                      <BookOpen className="w-4 h-4" /> 一鍵查看「改為 App」教學（前往說明欄）
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <div
+                    key="android"
+                    className={`rounded-2xl p-4 border space-y-2.5 ${
+                      isAndroid
+                        ? 'border-emerald-500/70 bg-emerald-500/5'
+                        : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="font-extrabold text-sm flex items-center gap-1.5">
+                        <Download className="w-4 h-4 text-emerald-500" /> Android 用戶（原生 App）
+                      </div>
+                      {isAndroid && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500 text-white">
+                          你的裝置推薦
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                      推薦直接安裝 Android APK，支援 9 色桌面圖示切換與 App 內自動更新！下載後點擊檔案即可安裝。
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleDownloadAndroidApk();
+                        dismissWelcomeModal();
+                      }}
+                      className="w-full py-2.5 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 shadow-xs"
+                    >
+                      <Download className="w-4 h-4" />
+                      {latestApk ? `一鍵下載並安裝 Android APK (${latestApk.tag})` : '一鍵下載並安裝最新 APK'}
+                    </button>
+                  </div>
+                )
+              )}
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={dismissWelcomeModal}
+                className="w-full py-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 text-xs font-bold hover:opacity-85"
+              >
+                先使用網頁版開始記錄
               </button>
             </div>
           </div>

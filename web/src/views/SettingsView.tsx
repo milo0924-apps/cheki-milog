@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Download,
   Upload,
@@ -21,14 +21,17 @@ import {
   ChevronDown,
   ChevronUp,
   Search,
+  BookOpen,
 } from 'lucide-react';
 import { ChekiAppData, OSHI_COLORS, formatMoney, formatNumber } from '../types';
 import { SyncSessionState, getEffectiveGoogleClientId } from '../googleSync';
 import { Avatar } from '../components/Avatar';
+import { LatestApkInfo } from './GuideView';
 
 export const SettingsView: React.FC<{
   data: ChekiAppData;
   imageUrls: Record<string, string>;
+  latestApk: LatestApkInfo | null;
   syncState: SyncSessionState;
   isSyncing: boolean;
   onGoogleSignIn: () => void;
@@ -40,6 +43,7 @@ export const SettingsView: React.FC<{
   onSaveCustomClientId: (clientId: string) => void;
   onUpdateSettings: (patch: Partial<ChekiAppData['settings']>) => void;
   onSetMembersHidden: (ids: number[], hidden: boolean) => void;
+  onOpenGuide: () => void;
   onExportZip: () => void;
   onExportCsv: () => void;
   onImportFile: (file: File, replaceExisting: boolean) => void;
@@ -48,6 +52,7 @@ export const SettingsView: React.FC<{
 }> = ({
   data,
   imageUrls,
+  latestApk,
   syncState,
   isSyncing,
   onGoogleSignIn,
@@ -59,6 +64,7 @@ export const SettingsView: React.FC<{
   onSaveCustomClientId,
   onUpdateSettings,
   onSetMembersHidden,
+  onOpenGuide,
   onExportZip,
   onExportCsv,
   onImportFile,
@@ -67,7 +73,6 @@ export const SettingsView: React.FC<{
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [importReplace, setImportReplace] = useState(true);
-  const [latestApk, setLatestApk] = useState<{ tag: string; url: string } | null>(null);
   const [showClientIdInput, setShowClientIdInput] = useState(false);
   const [clientIdDraft, setClientIdDraft] = useState(syncState.customClientId);
   const [expandHiddenList, setExpandHiddenList] = useState(false);
@@ -102,21 +107,6 @@ export const SettingsView: React.FC<{
         (m.groupId != null && (groupMap.get(m.groupId) ?? '').toLowerCase().includes(q))
     );
   }, [visibleMembers, hideQuery, groupMap]);
-
-  useEffect(() => {
-    fetch('https://api.github.com/repos/milo0924-apps/cheki-milog/releases/latest', {
-      headers: { Accept: 'application/vnd.github+json' },
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((json) => {
-        if (!json) return;
-        const apk = (json.assets ?? []).find((a: any) => String(a.name ?? '').endsWith('.apk'));
-        if (apk?.browser_download_url) {
-          setLatestApk({ tag: json.tag_name, url: apk.browser_download_url });
-        }
-      })
-      .catch(() => {});
-  }, []);
 
   const triggerPick = (replace: boolean) => {
     setImportReplace(replace);
@@ -501,8 +491,7 @@ export const SettingsView: React.FC<{
         <p className="text-xs text-slate-500 leading-relaxed">
           網頁版匯出的 <code className="font-semibold">.zip</code> 與 Android 版 Cheki miLog
           完全相容！可直接將手機備份匯入網頁大螢幕編輯，再匯出 <code className="font-semibold">.zip</code>{' '}
-          傳回手機還原；同時也支援匯入 <code className="font-semibold">.chekiroku</code> 與{' '}
-          <code className="font-semibold">.csv</code>。
+          傳回手機還原；同時也支援匯入舊版拍立得備份檔與 <code className="font-semibold">.csv</code>。
         </p>
 
         <button
@@ -551,8 +540,16 @@ export const SettingsView: React.FC<{
         </div>
 
         <p className="text-xs text-slate-500">
-          Cheki miLog Web v1.6.0 · 純瀏覽器本機儲存（IndexedDB）＋ Google Drive 專屬自動同步 · 無廣告
+          Cheki miLog Web v1.6.1 · 純瀏覽器本機儲存（IndexedDB）＋ Google Drive 專屬自動同步 · 無廣告
         </p>
+
+        <button
+          type="button"
+          onClick={onOpenGuide}
+          className="w-full py-2.5 px-4 rounded-2xl bg-slate-100 dark:bg-slate-800 text-xs font-bold inline-flex items-center justify-center gap-2 hover:opacity-85"
+        >
+          <BookOpen className="w-4 h-4 accent-text" /> 查看說明欄（iPhone 改為 App 教學 / Android 安裝）
+        </button>
 
         <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
           <div>

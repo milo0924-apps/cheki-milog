@@ -85,7 +85,7 @@ export async function importBackupFile(
     return importChekirokuSqlite(dbBytes, imageNames, currentData, replaceExisting);
   }
 
-  throw new Error('ZIP 中找不到 chekilog_backup.json（Cheki miLog）或 my.db（Chekiroku）');
+  throw new Error('ZIP 中找不到有效的備份資料檔（chekilog_backup.json 或 my.db）');
 }
 
 function importChekiLogJson(
@@ -420,7 +420,7 @@ async function importChekirokuSqlite(
     return {
       data: finalData,
       summary: {
-        sourceFormat: 'Chekiroku (.chekiroku)',
+        sourceFormat: '舊版拍立得備份檔',
         groupCount: groups.length,
         memberCount: members.length,
         categoryCount: categories.length,

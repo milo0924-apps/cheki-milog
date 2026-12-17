@@ -151,7 +151,7 @@ object BackupManager {
                     dao = dao,
                     replaceExisting = replaceExisting
                 )
-                else -> throw IllegalArgumentException("ZIP 檔案中找不到 Cheki miLog 備份（chekilog_backup.json）或 Chekiroku 資料庫（my.db）")
+                else -> throw IllegalArgumentException("備份檔中找不到有效的紀錄資料（chekilog_backup.json 或 my.db）")
             }
         } finally {
             tempDir.deleteRecursively()
@@ -461,7 +461,7 @@ object BackupManager {
 
             val samePersonCount = members.mapNotNull { it.samePersonId }.toSet().size
             return ImportSummary(
-                sourceFormat = "Chekiroku (.chekiroku)",
+                sourceFormat = "舊版拍立得備份檔",
                 groupCount = groups.size,
                 memberCount = members.size,
                 categoryCount = categories.size,

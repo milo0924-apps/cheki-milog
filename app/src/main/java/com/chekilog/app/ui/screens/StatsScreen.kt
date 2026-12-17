@@ -568,7 +568,7 @@ fun StatsScreen(
                                 ) {
                                     Icon(Icons.Default.TipsAndUpdates, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                     Text(
-                                        "剛從 Chekiroku 匯入舊紀錄嗎？可至「設定 → 分類與預設單價」設定每張單價，並一鍵套用到所有歷史紀錄，立刻生成完整花費報表！",
+                                        "剛匯入舊紀錄嗎？可至「設定 → 花費幣別、預設單價與月預算」調整預設單張價錢，立即自動計算完整花費報表！",
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                 }

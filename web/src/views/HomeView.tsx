@@ -19,12 +19,13 @@ import { Avatar } from '../components/Avatar';
 export const HomeView: React.FC<{
   data: ChekiAppData;
   imageUrls: Record<string, string>;
+  onAddRecord: () => void;
   onEditRecord: (rec: ChekiRecordItem) => void;
   onAddExpense: () => void;
   onEditExpense: (exp: DailyExpenseItem) => void;
   onPhotoClick: (url: string) => void;
   onQuickImport: () => void;
-}> = ({ data, imageUrls, onEditRecord, onAddExpense, onEditExpense, onPhotoClick, onQuickImport }) => {
+}> = ({ data, imageUrls, onAddRecord, onEditRecord, onAddExpense, onEditExpense, onPhotoClick, onQuickImport }) => {
   const [query, setQuery] = useState('');
   const [selectedCatId, setSelectedCatId] = useState<number | null>(null);
 
@@ -161,24 +162,32 @@ export const HomeView: React.FC<{
         )}
       </div>
 
-      {/* Empty Welcome + Quick Import */}
+      {/* Empty Welcome: Choose New Record or Import Old Records */}
       {data.records.length === 0 && (
-        <div className="rounded-3xl p-6 bg-white dark:bg-[#181a24] border border-slate-200/70 dark:border-slate-800 text-center space-y-3 shadow-xs">
+        <div className="rounded-3xl p-6 bg-white dark:bg-[#181a24] border border-slate-200/70 dark:border-slate-800 text-center space-y-3.5 shadow-xs">
           <div className="w-12 h-12 rounded-2xl accent-bg/15 mx-auto flex items-center justify-center accent-text">
-            <Upload className="w-6 h-6" />
+            <Plus className="w-6 h-6" />
           </div>
-          <h3 className="text-base font-bold">從 Android 版 Cheki miLog 或 Chekiroku 匯入資料</h3>
+          <h3 className="text-base font-extrabold">歡迎使用 Cheki miLog！開始記錄你的推し活</h3>
           <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
-            所有資料皆安全保存在您的瀏覽器本機（IndexedDB）中。直接匯入手機上的{' '}
-            <code className="font-semibold">.zip</code> 備份檔或 <code className="font-semibold">.chekiroku</code>{' '}
-            備份檔，立即同步全部成員、大頭貼、拍立得紀錄與門票開支！
+            你可以直接新增第一筆拍立得紀錄，或選擇匯入原有的備份檔（支援{' '}
+            <code className="font-semibold">.zip</code>、<code className="font-semibold">.csv</code>{' '}
+            與舊版備份檔）。所有資料皆安全儲存在本機，也可於設定登入 Google 帳號自動同步。
           </p>
-          <button
-            onClick={onQuickImport}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl accent-bg text-white text-sm font-bold shadow-sm hover:opacity-95"
-          >
-            <Upload className="w-4 h-4" /> 選擇備份檔匯入 (.zip / .chekiroku / .csv)
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+            <button
+              onClick={onAddRecord}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl accent-bg text-white text-sm font-bold shadow-sm hover:opacity-95"
+            >
+              <Plus className="w-4 h-4" /> 新增第一筆 Cheki 紀錄
+            </button>
+            <button
+              onClick={onQuickImport}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-sm font-bold hover:opacity-85"
+            >
+              <Upload className="w-4 h-4 accent-text" /> 匯入舊紀錄備份檔
+            </button>
+          </div>
         </div>
       )}
 

@@ -29,6 +29,7 @@ import java.time.YearMonth
 @Composable
 fun HomeScreen(
     state: ChekiUiState,
+    onAddRecord: () -> Unit,
     onEditRecord: (ChekiRecordEntity) -> Unit,
     onAddExpense: () -> Unit,
     onEditExpense: (DailyExpenseEntity) -> Unit,
@@ -214,7 +215,7 @@ fun HomeScreen(
             }
         }
 
-        // First-launch empty state with 1-click Chekiroku migration button!
+        // First-launch empty state: guide user to add first Cheki record OR import old backup
         if (state.records.isEmpty() && state.dailyExpenses.isEmpty()) {
             item {
                 Card(
@@ -228,29 +229,38 @@ fun HomeScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Icon(
-                            Icons.Default.CloudDownload,
+                            Icons.Default.PhotoCamera,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(44.dp)
                         )
                         Text(
-                            "從 Chekiroku 轉移您的紀錄",
+                            "歡迎使用 Cheki miLog！",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "直接選擇手機裡的 .chekiroku 備份檔，即可完整匯入所有成員、團體、大頭貼、拍立得紀錄與同一人合併設定！",
+                            "你可以立即新增第一筆 Cheki 拍立得紀錄，或選擇手機裡的舊紀錄備份檔一次匯入所有成員、頭像與拍立得紀錄！",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Button(
+                            onClick = onAddRecord,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("新增第一筆 Cheki 紀錄", fontWeight = FontWeight.Bold)
+                        }
+                        FilledTonalButton(
                             onClick = onQuickImportClick,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(Icons.Default.FileOpen, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
-                            Text("選擇 .chekiroku 備份檔匯入", fontWeight = FontWeight.Bold)
+                            Text("匯入舊紀錄備份檔", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
