@@ -219,16 +219,21 @@ fun StatsScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Summary KPI row
+                    // Summary KPI 2x2 grid (總張數 / 參戰天數 / 總人數 / 總花費)
                     item {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            KpiCard("總張數", "${FormatUtils.number(totalCount)} 張", Modifier.weight(1f))
-                            KpiCard("參戰天數", "$activeDays 天", Modifier.weight(1f))
-                            KpiCard(
-                                "總花費",
-                                if (totalCost > 0) FormatUtils.money(totalCost, state.settings.currencySymbol) else "—",
-                                Modifier.weight(1f)
-                            )
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                KpiCard("總張數", "${FormatUtils.number(totalCount)} 張", Modifier.weight(1f))
+                                KpiCard("參戰天數", "$activeDays 天", Modifier.weight(1f))
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                KpiCard("總人數", "${FormatUtils.number(memberRankingForShare.size)} 人", Modifier.weight(1f))
+                                KpiCard(
+                                    "總花費",
+                                    if (totalCost > 0) FormatUtils.money(totalCost, state.settings.currencySymbol) else "—",
+                                    Modifier.weight(1f)
+                                )
+                            }
                         }
                     }
 

@@ -464,7 +464,7 @@ export const StatsView: React.FC<{
 
       {subTab === 'ranking' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             <div className="rounded-2xl p-3.5 bg-white dark:bg-[#181a24] border border-slate-200/70 dark:border-slate-800">
               <div className="text-xs text-slate-500">總張數</div>
               <div className="text-xl font-black accent-text">{formatNumber(totalCount)} 張</div>
@@ -472,6 +472,10 @@ export const StatsView: React.FC<{
             <div className="rounded-2xl p-3.5 bg-white dark:bg-[#181a24] border border-slate-200/70 dark:border-slate-800">
               <div className="text-xs text-slate-500">參戰天數</div>
               <div className="text-xl font-black">{activeDays} 天</div>
+            </div>
+            <div className="rounded-2xl p-3.5 bg-white dark:bg-[#181a24] border border-slate-200/70 dark:border-slate-800">
+              <div className="text-xs text-slate-500">總人數</div>
+              <div className="text-xl font-black">{formatNumber(memberRanking.length)} 人</div>
             </div>
             <div className="rounded-2xl p-3.5 bg-white dark:bg-[#181a24] border border-slate-200/70 dark:border-slate-800">
               <div className="text-xs text-slate-500">總花費</div>

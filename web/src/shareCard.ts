@@ -182,24 +182,26 @@ export async function renderShareCardCanvas(opts: ShareCardOptions): Promise<HTM
     ctx.font = '800 54px system-ui, sans-serif';
     ctx.fillText(opts.title, pad, 162);
 
-    // Summary pill
+    // Summary pill (always includes 張數 / 天數 / 總人數, plus 花費 if showCost)
     drawRoundedRect(ctx, pad, 192, width - pad * 2, 98, 28);
     ctx.fillStyle = cardBg;
     ctx.fill();
 
-    const cols = opts.showCost ? 3 : 2;
+    const cols = opts.showCost ? 4 : 3;
     const colW = (width - pad * 2) / cols;
     const statsData: Array<[string, string]> = [
       [`${formatNumber(opts.totalCount)} 張`, '總拍攝張數'],
       [`${opts.activeDays} 天`, '參戰天數'],
+      [`${formatNumber(opts.items.length)} 人`, '總人數'],
     ];
     if (opts.showCost) {
       statsData.push([`${opts.currencySymbol}${formatNumber(opts.totalCost)}`, '累積花費']);
     }
+    const valFontSize = cols === 4 ? 34 : 40;
     statsData.forEach(([val, lbl], i) => {
       const cx = pad + colW * (i + 0.5);
       ctx.fillStyle = textPrimary;
-      ctx.font = '800 40px system-ui, sans-serif';
+      ctx.font = `800 ${valFontSize}px system-ui, sans-serif`;
       ctx.textAlign = 'center';
       ctx.fillText(val, cx, 240);
       ctx.fillStyle = textSecondary;
@@ -288,7 +290,7 @@ export async function renderShareCardCanvas(opts: ShareCardOptions): Promise<HTM
     ctx.fillText(opts.title, width / 2, 144);
     ctx.fillStyle = textSecondary;
     ctx.font = '500 26px system-ui, sans-serif';
-    const meta = `共 ${formatNumber(opts.totalCount)} 張 · ${opts.activeDays} 天參戰${
+    const meta = `共 ${formatNumber(opts.totalCount)} 張 · ${opts.activeDays} 天參戰 · ${formatNumber(opts.items.length)} 人${
       opts.showCost && opts.totalCost > 0 ? ` · ${opts.currencySymbol}${formatNumber(opts.totalCost)}` : ''
     }`;
     ctx.fillText(meta, width / 2, 188);
@@ -385,13 +387,13 @@ export async function renderShareCardCanvas(opts: ShareCardOptions): Promise<HTM
     const tiles: Array<[string, string]> = [
       ['總拍攝張數', `${formatNumber(opts.totalCount)} 張`],
       ['出勤參戰天數', `${opts.activeDays} 天`],
-      ['總花費金額', opts.showCost ? `${opts.currencySymbol}${formatNumber(opts.totalCost)}` : '已隱藏'],
-      [
-        '平均單張花費',
-        opts.showCost && opts.totalCount > 0
-          ? `${opts.currencySymbol}${formatNumber(Math.round(opts.totalCost / opts.totalCount))}`
-          : '—',
-      ],
+      ['總人數', `${formatNumber(opts.items.length)} 人`],
+      opts.showCost
+        ? ['總花費金額', `${opts.currencySymbol}${formatNumber(opts.totalCost)}`]
+        : [
+            '平均單日張數',
+            opts.activeDays > 0 ? `${(opts.totalCount / opts.activeDays).toFixed(1)} 張` : '—',
+          ],
     ];
     tiles.forEach(([k, v], i) => {
       const col = i % 2;

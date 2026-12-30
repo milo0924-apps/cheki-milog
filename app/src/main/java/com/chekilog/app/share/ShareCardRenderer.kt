@@ -239,12 +239,13 @@ object ShareCardRenderer {
         canvas.drawText(config.periodLabel, pad, 96f, subPaint)
         canvas.drawText(config.title, pad, 162f, titlePaint)
 
-        // Summary pill bar
+        // Summary pill bar (always includes 張數 / 天數 / 總人數, plus 花費 if showCost)
         val pillRect = RectF(pad, 192f, width - pad, 290f)
         canvas.drawRoundRect(pillRect, 28f, 28f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardBg })
+        val cols = if (config.showCost) 4 else 3
         val statValPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = textPrimary
-            textSize = 40f
+            textSize = if (cols == 4) 34f else 40f
             typeface = Typeface.DEFAULT_BOLD
             textAlign = Paint.Align.CENTER
         }
@@ -254,7 +255,6 @@ object ShareCardRenderer {
             textAlign = Paint.Align.CENTER
         }
 
-        val cols = if (config.showCost) 3 else 2
         val colWidth = pillRect.width() / cols
         canvas.drawText("${formatNumber(config.totalCount)} 張", pillRect.left + colWidth * 0.5f, 240f, statValPaint)
         canvas.drawText("總拍攝張數", pillRect.left + colWidth * 0.5f, 272f, statLblPaint)
@@ -262,9 +262,12 @@ object ShareCardRenderer {
         canvas.drawText("${config.activeDays} 天", pillRect.left + colWidth * 1.5f, 240f, statValPaint)
         canvas.drawText("參戰天數", pillRect.left + colWidth * 1.5f, 272f, statLblPaint)
 
+        canvas.drawText("${formatNumber(config.items.size)} 人", pillRect.left + colWidth * 2.5f, 240f, statValPaint)
+        canvas.drawText("總人數", pillRect.left + colWidth * 2.5f, 272f, statLblPaint)
+
         if (config.showCost) {
-            canvas.drawText("${config.currencySymbol}${formatNumber(config.totalCost)}", pillRect.left + colWidth * 2.5f, 240f, statValPaint)
-            canvas.drawText("累積花費", pillRect.left + colWidth * 2.5f, 272f, statLblPaint)
+            canvas.drawText("${config.currencySymbol}${formatNumber(config.totalCost)}", pillRect.left + colWidth * 3.5f, 240f, statValPaint)
+            canvas.drawText("累積花費", pillRect.left + colWidth * 3.5f, 272f, statLblPaint)
         }
 
         // Ranking Card Container
@@ -409,7 +412,7 @@ object ShareCardRenderer {
         canvas.drawText(config.periodLabel, width / 2f, 84f, subPaint)
         canvas.drawText(config.title, width / 2f, 144f, titlePaint)
         val metaText = buildString {
-            append("共 ${formatNumber(config.totalCount)} 張 · ${config.activeDays} 天參戰")
+            append("共 ${formatNumber(config.totalCount)} 張 · ${config.activeDays} 天參戰 · ${formatNumber(config.items.size)} 人")
             if (config.showCost && config.totalCost > 0) {
                 append(" · ${config.currencySymbol}${formatNumber(config.totalCost)}")
             }
@@ -561,11 +564,15 @@ object ShareCardRenderer {
         val tiles = listOf(
             Pair("總拍攝張數", "${formatNumber(config.totalCount)} 張"),
             Pair("出勤參戰天數", "${config.activeDays} 天"),
-            Pair("總花費金額", if (config.showCost) "${config.currencySymbol}${formatNumber(config.totalCost)}" else "已隱藏"),
-            Pair(
-                "平均單張花費",
-                if (config.showCost && config.totalCount > 0) "${config.currencySymbol}${formatNumber(config.totalCost / config.totalCount)}" else "—"
-            )
+            Pair("總人數", "${formatNumber(config.items.size)} 人"),
+            if (config.showCost) {
+                Pair("總花費金額", "${config.currencySymbol}${formatNumber(config.totalCost)}")
+            } else {
+                Pair(
+                    "平均單日張數",
+                    if (config.activeDays > 0) String.format(Locale.US, "%.1f 張", config.totalCount.toFloat() / config.activeDays) else "—"
+                )
+            }
         )
 
         val tileLbl = Paint(Paint.ANTI_ALIAS_FLAG).apply {
