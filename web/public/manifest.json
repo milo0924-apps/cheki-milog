@@ -1,7 +1,7 @@
 {
   "name": "Chekmilog 拍立得手帳",
   "short_name": "Chekmilog",
-  "description": "專為地下偶像推し活打造的拍立得紀錄與花費手帳（作者 milo）",
+  "description": "專為地下偶像推し活打造的拍立得紀錄與花費手帳",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0F1117",

@@ -565,7 +565,7 @@ export const SettingsView: React.FC<{
         </div>
 
         <p className="text-xs text-slate-500">
-          Chekmilog Web v1.7.0 · 純瀏覽器本機儲存（IndexedDB）＋ Google Drive 專屬自動同步 · 無廣告
+          Chekmilog Web v1.7.1 · 純瀏覽器本機儲存（IndexedDB）＋ Google Drive 專屬自動同步 · 無廣告
         </p>
 
         <button
@@ -575,31 +575,6 @@ export const SettingsView: React.FC<{
         >
           <BookOpen className="w-4 h-4 accent-text" /> 查看說明欄（iPhone 改為 App 教學 / Android 安裝）
         </button>
-
-        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
-          <div>
-            <div className="font-bold text-sm">作者：milo</div>
-            <div className="text-sm font-semibold accent-text">IG : milo.160</div>
-          </div>
-          <div className="flex gap-2">
-            <a
-              href="https://github.com/milo0924-apps/cheki-milog"
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold hover:opacity-85"
-            >
-              GitHub <ExternalLink className="w-3.5 h-3.5" />
-            </a>
-            <a
-              href="https://www.instagram.com/milo.160/"
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl accent-bg text-white text-xs font-bold hover:opacity-90"
-            >
-              開啟 IG <ExternalLink className="w-3.5 h-3.5" />
-            </a>
-          </div>
-        </div>
       </section>
       {/* Multi-select Hide Member Picker Modal */}
       {showHidePicker && (

@@ -126,7 +126,16 @@ fun StatsScreen(
     val totalCost = remember(filteredRecords, totalTicketCost, state.members, state.categories, state.settings.defaultChekiPrice) {
         filteredRecords.sumOf { state.effectiveTotalCost(it) } + totalTicketCost
     }
-    val activeDays = remember(filteredRecords) { filteredRecords.map { it.dateEpochDay }.toSet().size }
+    val activeDays = remember(filteredRecords, state.memberMap) {
+        filteredRecords
+            .asSequence()
+            .filter { rec ->
+                rec.count > 0 && rec.dateEpochDay > 0L && state.memberMap[rec.memberId]?.isHidden == false
+            }
+            .map { it.dateEpochDay }
+            .toSet()
+            .size
+    }
 
     // Build ranking rows
     val rankingRows = remember(filteredRecords, tallyMode, mergeSamePerson, state.members, state.groupMap, state.categoryMap, state.settings.defaultChekiPrice) {

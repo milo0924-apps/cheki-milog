@@ -63,7 +63,16 @@ fun HomeScreen(
     }
     val monthBudget = state.budgetForMonth(nowYm)
     val totalCount = remember(state.records) { state.records.sumOf { it.count } }
-    val totalDays = remember(state.records) { state.records.map { it.dateEpochDay }.toSet().size }
+    val totalDays = remember(state.records, state.memberMap) {
+        state.records
+            .asSequence()
+            .filter { rec ->
+                rec.count > 0 && rec.dateEpochDay > 0L && state.memberMap[rec.memberId]?.isHidden == false
+            }
+            .map { it.dateEpochDay }
+            .toSet()
+            .size
+    }
     val visibleMembers = remember(state.members) { state.members.filter { !it.isHidden } }
     val visibleMemberCount = visibleMembers.size
 

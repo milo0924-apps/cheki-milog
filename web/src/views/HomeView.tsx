@@ -62,7 +62,16 @@ export const HomeView: React.FC<{
   const monthCost = monthChekiCost + monthOtherCost;
   const monthBudget = budgetForMonth(data, nowYm);
   const totalCount = data.records.reduce((s, r) => s + r.count, 0);
-  const totalDays = new Set(data.records.map((r) => r.dateEpochDay)).size;
+  const totalDays = useMemo(() => {
+    const days = new Set<number>();
+    data.records.forEach((r) => {
+      const m = memberMap.get(r.memberId);
+      if (r.count > 0 && r.dateEpochDay > 0 && m && !m.isHidden) {
+        days.add(r.dateEpochDay);
+      }
+    });
+    return days.size;
+  }, [data.records, memberMap]);
   const visibleMembers = useMemo(() => data.members.filter((m) => !m.isHidden), [data.members]);
   const visibleMemberCount = visibleMembers.length;
 

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Plus, Ticket, Coffee, CalendarRange, ExternalLink } from 'lucide-react';
 import {
   ChekiAppData,
@@ -35,6 +35,7 @@ export const CalendarView: React.FC<{
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1); // 1..12
   const [selectedDay, setSelectedDay] = useState(todayEpochDay());
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const memberMap = useMemo(() => new Map(data.members.map((m) => [m.id, m])), [data.members]);
   const groupMap = useMemo(() => new Map(data.groups.map((g) => [g.id, g.name])), [data.groups]);
@@ -43,7 +44,8 @@ export const CalendarView: React.FC<{
   const recordsByDay = useMemo(() => {
     const map = new Map<number, ChekiRecordItem[]>();
     data.records.forEach((r) => {
-      if (memberMap.get(r.memberId)?.isHidden) return;
+      const m = memberMap.get(r.memberId);
+      if (r.count <= 0 || r.dateEpochDay <= 0 || !m || m.isHidden) return;
       const list = map.get(r.dateEpochDay) ?? [];
       list.push(r);
       map.set(r.dateEpochDay, list);
@@ -73,7 +75,13 @@ export const CalendarView: React.FC<{
   const monthCost =
     monthRecords.reduce((s, r) => s + effectiveTotalCost(data, r), 0) +
     monthExpenses.reduce((s, e) => s + e.amount, 0);
-  const monthDays = new Set(monthRecords.map((r) => r.dateEpochDay)).size;
+  const monthDays = useMemo(() => {
+    let cnt = 0;
+    recordsByDay.forEach((_, day) => {
+      if (day >= monthStartDay && day <= monthEndDay) cnt++;
+    });
+    return cnt;
+  }, [recordsByDay, monthStartDay, monthEndDay]);
 
   const selectedRecords = useMemo(
     () => [...(recordsByDay.get(selectedDay) ?? [])].sort((a, b) => b.count - a.count || b.id - a.id),
@@ -87,6 +95,22 @@ export const CalendarView: React.FC<{
     setMonth(d.getUTCMonth() + 1);
   };
 
+  const handleCalendarTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length !== 1) return;
+    touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  };
+
+  const handleCalendarTouchEnd = (e: React.TouchEvent) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start || e.changedTouches.length !== 1) return;
+    const dx = e.changedTouches[0].clientX - start.x;
+    const dy = e.changedTouches[0].clientY - start.y;
+    if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      shiftMonth(dx < 0 ? 1 : -1);
+    }
+  };
+
   const today = todayEpochDay();
   const cells: Array<number | null> = [];
   for (let i = 0; i < startWeekday; i++) cells.push(null);
@@ -95,8 +119,12 @@ export const CalendarView: React.FC<{
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pb-24">
-      {/* Calendar Card */}
-      <div className="lg:col-span-7 rounded-3xl p-4 sm:p-5 bg-white dark:bg-[#181a24] border border-slate-200/70 dark:border-slate-800 space-y-4">
+      {/* Calendar Card (swipe left/right to switch month!) */}
+      <div
+        onTouchStart={handleCalendarTouchStart}
+        onTouchEnd={handleCalendarTouchEnd}
+        className="lg:col-span-7 rounded-3xl p-4 sm:p-5 bg-white dark:bg-[#181a24] border border-slate-200/70 dark:border-slate-800 space-y-4 touch-pan-y"
+      >
         <div className="flex items-center justify-between">
           <button
             onClick={() => shiftMonth(-1)}

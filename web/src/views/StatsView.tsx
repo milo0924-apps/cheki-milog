@@ -212,11 +212,21 @@ export const StatsView: React.FC<{
   const periodLabel =
     periodMode === 'all' ? '全期間統計' : periodMode === 'year' ? `${year}年 統計` : `${year}年 ${month}月`;
 
+  const memberMap = useMemo(() => new Map(data.members.map((m) => [m.id, m])), [data.members]);
   const totalCount = filteredRecords.reduce((s, r) => s + r.count, 0);
   const chekiCost = filteredRecords.reduce((s, r) => s + effectiveTotalCost(data, r), 0);
   const otherCost = filteredExpenses.reduce((s, e) => s + e.amount, 0);
   const totalCost = chekiCost + otherCost;
-  const activeDays = new Set(filteredRecords.map((r) => r.dateEpochDay)).size;
+  const activeDays = useMemo(() => {
+    const days = new Set<number>();
+    filteredRecords.forEach((r) => {
+      const m = memberMap.get(r.memberId);
+      if (r.count > 0 && r.dateEpochDay > 0 && m && !m.isHidden) {
+        days.add(r.dateEpochDay);
+      }
+    });
+    return days.size;
+  }, [filteredRecords, memberMap]);
 
   const rankingRows = useMemo(
     () => buildRankings(filteredRecords, tallyMode, mergeSame, data, totalCount),

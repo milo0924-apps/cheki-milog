@@ -2,9 +2,16 @@ package com.chekilog.app.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -19,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -49,7 +57,7 @@ fun CalendarScreen(
 
     val recordsByDay = remember(state.records, state.memberMap) {
         state.records
-            .filter { state.memberMap[it.memberId]?.isHidden != true }
+            .filter { it.count > 0 && it.dateEpochDay > 0L && state.memberMap[it.memberId]?.isHidden == false }
             .groupBy { it.dateEpochDay }
     }
     val expensesByDay = state.dailyExpensesByDay
@@ -64,7 +72,9 @@ fun CalendarScreen(
     }
     val monthCount = monthRecords.sumOf { it.count }
     val monthCost = monthRecords.sumOf { state.effectiveTotalCost(it) } + monthExpenses.sumOf { it.amount }
-    val monthActiveDays = monthRecords.map { it.dateEpochDay }.toSet().size
+    val monthActiveDays = remember(recordsByDay, monthStart, monthEnd) {
+        recordsByDay.keys.count { it in monthStart..monthEnd }
+    }
 
     val selectedDayRecords = remember(recordsByDay, selectedDate) {
         recordsByDay[selectedDate.toEpochDay()]
@@ -82,13 +92,32 @@ fun CalendarScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Month header & navigator
+        // Month header & navigator (supports horizontal swipe left/right to change month!)
         item {
+            var dragAccumulatedX by remember { mutableFloatStateOf(0f) }
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surface,
                 tonalElevation = 1.dp,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pointerInput(Unit) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { dragAccumulatedX = 0f },
+                            onDragEnd = {
+                                if (dragAccumulatedX < -90f) {
+                                    currentMonth = currentMonth.plusMonths(1)
+                                } else if (dragAccumulatedX > 90f) {
+                                    currentMonth = currentMonth.minusMonths(1)
+                                }
+                                dragAccumulatedX = 0f
+                            },
+                            onDragCancel = { dragAccumulatedX = 0f },
+                            onHorizontalDrag = { _, dragAmount ->
+                                dragAccumulatedX += dragAmount
+                            }
+                        )
+                    }
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
@@ -143,109 +172,123 @@ fun CalendarScreen(
                         }
                     }
 
-                    // Calendar grid cells
-                    val firstDay = currentMonth.atDay(1)
-                    val startOffset = firstDay.dayOfWeek.value % 7 // Sun=0, Mon=1..Sat=6
-                    val daysInMonth = currentMonth.lengthOfMonth()
-                    val totalCells = ((startOffset + daysInMonth + 6) / 7) * 7
-                    val rows = totalCells / 7
+                    // Calendar grid cells with smooth horizontal slide animation on month change
                     val today = LocalDate.now()
+                    AnimatedContent(
+                        targetState = currentMonth,
+                        transitionSpec = {
+                            if (targetState > initialState) {
+                                (slideInHorizontally { it / 3 } + fadeIn()) togetherWith
+                                    (slideOutHorizontally { -it / 3 } + fadeOut())
+                            } else {
+                                (slideInHorizontally { -it / 3 } + fadeIn()) togetherWith
+                                    (slideOutHorizontally { it / 3 } + fadeOut())
+                            }
+                        },
+                        label = "CalendarMonthSlide"
+                    ) { monthToDraw ->
+                        val firstDay = monthToDraw.atDay(1)
+                        val startOffset = firstDay.dayOfWeek.value % 7 // Sun=0, Mon=1..Sat=6
+                        val daysInMonth = monthToDraw.lengthOfMonth()
+                        val totalCells = ((startOffset + daysInMonth + 6) / 7) * 7
+                        val rows = totalCells / 7
 
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        for (r in 0 until rows) {
-                            Row(modifier = Modifier.fillMaxWidth()) {
-                                for (c in 0 until 7) {
-                                    val cellIdx = r * 7 + c
-                                    val dayNum = cellIdx - startOffset + 1
-                                    if (dayNum in 1..daysInMonth) {
-                                        val date = currentMonth.atDay(dayNum)
-                                        val epoch = date.toEpochDay()
-                                        val dayRecs = recordsByDay[epoch].orEmpty()
-                                        val dayExpenses = expensesByDay[epoch].orEmpty()
-                                        val daySum = dayRecs.sumOf { it.count }
-                                        val dayExpSum = dayExpenses.sumOf { it.amount }
-                                        val topMember = dayRecs
-                                            .groupBy { it.memberId }
-                                            .maxByOrNull { (_, list) -> list.sumOf { it.count } }
-                                            ?.key?.let { state.memberMap[it] }
-                                        val isSelected = date == selectedDate
-                                        val isToday = date == today
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            for (r in 0 until rows) {
+                                Row(modifier = Modifier.fillMaxWidth()) {
+                                    for (c in 0 until 7) {
+                                        val cellIdx = r * 7 + c
+                                        val dayNum = cellIdx - startOffset + 1
+                                        if (dayNum in 1..daysInMonth) {
+                                            val date = monthToDraw.atDay(dayNum)
+                                            val epoch = date.toEpochDay()
+                                            val dayRecs = recordsByDay[epoch].orEmpty()
+                                            val dayExpenses = expensesByDay[epoch].orEmpty()
+                                            val daySum = dayRecs.sumOf { it.count }
+                                            val dayExpSum = dayExpenses.sumOf { it.amount }
+                                            val topMember = dayRecs
+                                                .groupBy { it.memberId }
+                                                .maxByOrNull { (_, list) -> list.sumOf { it.count } }
+                                                ?.key?.let { state.memberMap[it] }
+                                            val isSelected = date == selectedDate
+                                            val isToday = date == today
 
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(66.dp)
-                                                .padding(2.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(
-                                                    when {
-                                                        isSelected -> MaterialTheme.colorScheme.primaryContainer
-                                                        isToday -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-                                                        else -> Color.Transparent
-                                                    }
-                                                )
-                                                .then(
-                                                    if (isSelected) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
-                                                    else Modifier
-                                                )
-                                                .clickable { selectedDate = date }
-                                                .padding(vertical = 3.dp),
-                                            contentAlignment = Alignment.TopCenter
-                                        ) {
-                                            if (dayExpenses.isNotEmpty()) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .align(Alignment.TopEnd)
-                                                        .padding(top = 3.dp, end = 4.dp)
-                                                        .size(6.dp)
-                                                        .clip(CircleShape)
-                                                        .background(MaterialTheme.colorScheme.tertiary)
-                                                )
-                                            }
-                                            Column(
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(66.dp)
+                                                    .padding(2.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(
+                                                        when {
+                                                            isSelected -> MaterialTheme.colorScheme.primaryContainer
+                                                            isToday -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                                                            else -> Color.Transparent
+                                                        }
+                                                    )
+                                                    .then(
+                                                        if (isSelected) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
+                                                        else Modifier
+                                                    )
+                                                    .clickable { selectedDate = date }
+                                                    .padding(vertical = 3.dp),
+                                                contentAlignment = Alignment.TopCenter
                                             ) {
-                                                Text(
-                                                    text = "$dayNum",
-                                                    fontSize = 11.sp,
-                                                    fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal,
-                                                    color = when {
-                                                        isSelected -> MaterialTheme.colorScheme.primary
-                                                        c == 0 -> Color(0xFFEF4444)
-                                                        c == 6 -> Color(0xFF3B82F6)
-                                                        else -> MaterialTheme.colorScheme.onSurface
-                                                    }
-                                                )
-                                                if (daySum > 0) {
-                                                    MemberAvatar(member = topMember, size = 24.dp, borderWidth = 1.5.dp)
-                                                    Text(
-                                                        text = "${daySum}張",
-                                                        fontSize = 9.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = MaterialTheme.colorScheme.primary,
-                                                        lineHeight = 10.sp
-                                                    )
-                                                } else if (dayExpenses.isNotEmpty()) {
-                                                    Icon(
-                                                        Icons.Default.ConfirmationNumber,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.tertiary,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
-                                                    Text(
-                                                        text = if (dayExpSum > 0) "${state.settings.currencySymbol}$dayExpSum" else "門票",
-                                                        fontSize = 8.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = MaterialTheme.colorScheme.tertiary,
-                                                        lineHeight = 10.sp,
-                                                        maxLines = 1
+                                                if (dayExpenses.isNotEmpty()) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .align(Alignment.TopEnd)
+                                                            .padding(top = 3.dp, end = 4.dp)
+                                                            .size(6.dp)
+                                                            .clip(CircleShape)
+                                                            .background(MaterialTheme.colorScheme.tertiary)
                                                     )
                                                 }
+                                                Column(
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "$dayNum",
+                                                        fontSize = 11.sp,
+                                                        fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal,
+                                                        color = when {
+                                                            isSelected -> MaterialTheme.colorScheme.primary
+                                                            c == 0 -> Color(0xFFEF4444)
+                                                            c == 6 -> Color(0xFF3B82F6)
+                                                            else -> MaterialTheme.colorScheme.onSurface
+                                                        }
+                                                    )
+                                                    if (daySum > 0) {
+                                                        MemberAvatar(member = topMember, size = 24.dp, borderWidth = 1.5.dp)
+                                                        Text(
+                                                            text = "${daySum}張",
+                                                            fontSize = 9.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = MaterialTheme.colorScheme.primary,
+                                                            lineHeight = 10.sp
+                                                        )
+                                                    } else if (dayExpenses.isNotEmpty()) {
+                                                        Icon(
+                                                            Icons.Default.ConfirmationNumber,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.tertiary,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                        Text(
+                                                            text = if (dayExpSum > 0) "${state.settings.currencySymbol}$dayExpSum" else "門票",
+                                                            fontSize = 8.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = MaterialTheme.colorScheme.tertiary,
+                                                            lineHeight = 10.sp,
+                                                            maxLines = 1
+                                                        )
+                                                    }
+                                                }
                                             }
+                                        } else {
+                                            Spacer(modifier = Modifier.weight(1f).height(66.dp))
                                         }
-                                    } else {
-                                        Spacer(modifier = Modifier.weight(1f).height(66.dp))
                                     }
                                 }
                             }
