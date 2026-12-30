@@ -13,6 +13,7 @@ import {
   Sparkles,
   ExternalLink,
   Compass,
+  CalendarRange,
 } from 'lucide-react';
 
 export interface LatestApkInfo {
@@ -236,6 +237,23 @@ export const GuideView: React.FC<{
             </p>
           </div>
         </button>
+
+        <a
+          href="https://hkidolevent.vercel.app/"
+          target="_blank"
+          rel="noreferrer"
+          className="w-full p-3.5 rounded-2xl bg-pink-500/8 dark:bg-pink-500/12 border border-pink-500/25 hover:border-pink-500/45 transition flex items-center justify-between gap-3"
+        >
+          <div className="space-y-0.5">
+            <div className="font-bold text-sm flex items-center gap-1.5">
+              <CalendarRange className="w-4 h-4 accent-text" /> 相關推薦 App：HK地下偶像時間表
+            </div>
+            <p className="text-xs text-slate-500">
+              查詢香港地下偶像 Live 活動、演出時間表與場地資訊（hkidolevent.vercel.app）
+            </p>
+          </div>
+          <ExternalLink className="w-4 h-4 accent-text shrink-0" />
+        </a>
 
         <div className="pt-1 flex justify-end">
           <button

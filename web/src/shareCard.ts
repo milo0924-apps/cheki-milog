@@ -28,6 +28,35 @@ export interface ShareCardOptions {
   darkBackground: boolean;
   accent: OshiColorOption;
   items: ShareRankRow[];
+  showAllInOneCard?: boolean;
+  maxLongCardItems?: number; // 0 = 全部
+  pageIndex?: number;
+}
+
+export function getEffectiveLongCardItems(opts: Pick<ShareCardOptions, 'items' | 'maxLongCardItems'>): ShareRankRow[] {
+  const limit = opts.maxLongCardItems ?? 0;
+  return limit > 0 ? opts.items.slice(0, limit) : opts.items;
+}
+
+export function getShareCardTotalPages(
+  opts: Pick<ShareCardOptions, 'template' | 'items' | 'showAllInOneCard'>
+): number {
+  if (opts.template === 'ranking' && opts.showAllInOneCard) return 1;
+  if (opts.template === 'report') return 1;
+  const pageSize = opts.template === 'photo_grid' ? 9 : 8;
+  return Math.max(1, Math.ceil(opts.items.length / pageSize));
+}
+
+export function getShareCardHeight(
+  opts: Pick<ShareCardOptions, 'template' | 'items' | 'showAllInOneCard' | 'maxLongCardItems'>
+): number {
+  if (opts.template === 'ranking' && opts.showAllInOneCard) {
+    const shown = getEffectiveLongCardItems(opts).length;
+    if (shown > 0) {
+      return Math.max(760, 322 + shown * 116 + 128);
+    }
+  }
+  return 1350;
 }
 
 function loadImage(url: string | null): Promise<HTMLImageElement | null> {
@@ -96,7 +125,7 @@ function drawCircleAvatar(
 
 export async function renderShareCardCanvas(opts: ShareCardOptions): Promise<HTMLCanvasElement> {
   const width = 1080;
-  const height = 1350;
+  const height = getShareCardHeight(opts);
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -129,8 +158,17 @@ export async function renderShareCardCanvas(opts: ShareCardOptions): Promise<HTM
   ctx.arc(60, height - 120, 180, 0, Math.PI * 2);
   ctx.fill();
 
-  const topItems = opts.items.slice(0, 9);
-  const loadedImages = await Promise.all(topItems.map((it) => loadImage(it.imageUrl)));
+  const pageIndex = opts.pageIndex ?? 0;
+  const showAllInOne = Boolean(opts.showAllInOneCard);
+  const pageItems =
+    opts.template === 'ranking'
+      ? showAllInOne
+        ? getEffectiveLongCardItems(opts)
+        : opts.items.slice(pageIndex * 8, pageIndex * 8 + 8)
+      : opts.template === 'photo_grid'
+        ? opts.items.slice(pageIndex * 9, pageIndex * 9 + 9)
+        : opts.items.slice(0, 4);
+  const loadedImages = await Promise.all(pageItems.map((it) => loadImage(it.imageUrl)));
 
   const pad = 56;
 
@@ -175,9 +213,10 @@ export async function renderShareCardCanvas(opts: ShareCardOptions): Promise<HTM
     ctx.fillStyle = cardBg;
     ctx.fill();
 
-    const rankItems = topItems.slice(0, 8);
-    const maxCount = Math.max(1, ...rankItems.map((x) => x.count));
-    const rowH = (listH - 40) / 8;
+    const rankItems = pageItems;
+    const maxCount = Math.max(1, ...opts.items.map((x) => x.count));
+    const slotCount = showAllInOne ? Math.max(1, rankItems.length) : 8;
+    const rowH = (listH - 40) / slotCount;
 
     rankItems.forEach((item, idx) => {
       const cy = listTop + 20 + idx * rowH + rowH / 2;
@@ -259,7 +298,7 @@ export async function renderShareCardCanvas(opts: ShareCardOptions): Promise<HTM
     const cellW = (width - 48 * 2 - gap * 2) / 3;
     const cellH = 330;
 
-    topItems.forEach((item, idx) => {
+    pageItems.forEach((item, idx) => {
       const col = idx % 3;
       const row = Math.floor(idx / 3);
       const l = 48 + col * (cellW + gap);
@@ -327,7 +366,7 @@ export async function renderShareCardCanvas(opts: ShareCardOptions): Promise<HTM
     ctx.font = '700 30px system-ui, sans-serif';
     ctx.fillText(`${opts.periodLabel} · ${opts.title}`, width / 2, 122);
 
-    const top = topItems[0];
+    const top = pageItems[0];
     if (top) {
       drawCircleAvatar(ctx, width / 2, 250, 92, top.colorCss, top.name, loadedImages[0]);
       ctx.fillStyle = textPrimary;
@@ -377,7 +416,7 @@ export async function renderShareCardCanvas(opts: ShareCardOptions): Promise<HTM
     ctx.fillStyle = cardBg;
     ctx.fill();
 
-    const miniItems = topItems.slice(0, 4);
+    const miniItems = pageItems.slice(0, 4);
     const maxC = Math.max(1, ...miniItems.map((x) => x.count));
     const rowH = (miniH - 32) / 4;
     miniItems.forEach((item, idx) => {
@@ -403,11 +442,14 @@ export async function renderShareCardCanvas(opts: ShareCardOptions): Promise<HTM
     });
   }
 
-  // Footer watermark
+  // Footer watermark (no personal author stamp)
+  const totalPages = getShareCardTotalPages(opts);
+  const footerText =
+    totalPages > 1 && !showAllInOne ? `Chekmilog · 第 ${pageIndex + 1} / ${totalPages} 頁` : 'Chekmilog';
   ctx.textAlign = 'center';
   ctx.fillStyle = textSecondary;
   ctx.font = '700 26px system-ui, sans-serif';
-  ctx.fillText('Chekmilog · by milo (@milo.160)', width / 2, height - 36);
+  ctx.fillText(footerText, width / 2, height - 36);
 
   return canvas;
 }

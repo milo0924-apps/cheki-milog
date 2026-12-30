@@ -569,6 +569,52 @@ fun SettingsScreen(
             }
         }
 
+        // 6.5 Related App: HK地下偶像時間表
+        item {
+            SettingsCard(title = "相關推薦 App", icon = Icons.Default.EventNote) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "HK地下偶像時間表",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "查詢香港地下偶像 Live 活動、演出時間表與場地資訊",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "hkidolevent.vercel.app",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Button(
+                        onClick = {
+                            runCatching {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://hkidolevent.vercel.app/"))
+                                context.startActivity(intent)
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("開啟", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
         // 7. About, Auto-Update & Author Info (milo / IG: milo.160)
         item {
             SettingsCard(title = "關於 Chekmilog 與更新", icon = Icons.Default.Info) {

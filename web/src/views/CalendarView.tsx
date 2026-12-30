@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Plus, Ticket, Coffee } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, Ticket, Coffee, CalendarRange, ExternalLink } from 'lucide-react';
 import {
   ChekiAppData,
   ChekiRecordItem,
@@ -255,6 +255,23 @@ export const CalendarView: React.FC<{
             </button>
           </div>
         </div>
+
+        {/* HK地下偶像時間表 Shortcut */}
+        <a
+          href="https://hkidolevent.vercel.app/"
+          target="_blank"
+          rel="noreferrer"
+          className="flex items-center gap-3 p-3.5 rounded-2xl bg-pink-500/8 dark:bg-pink-500/12 border border-pink-500/20 hover:border-pink-500/40 transition"
+        >
+          <div className="w-9 h-9 rounded-xl accent-bg/15 accent-text flex items-center justify-center shrink-0">
+            <CalendarRange className="w-4 h-4" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="text-xs font-extrabold">HK地下偶像時間表</div>
+            <div className="text-[11px] text-slate-500 truncate">查看最新香港地下偶像 Live 活動與時間表</div>
+          </div>
+          <ExternalLink className="w-4 h-4 accent-text shrink-0" />
+        </a>
 
         {selectedRecords.length === 0 && selectedExpenses.length === 0 ? (
           <div className="rounded-3xl p-8 bg-white dark:bg-[#181a24] border border-slate-200/70 dark:border-slate-800 text-center text-sm text-slate-500">

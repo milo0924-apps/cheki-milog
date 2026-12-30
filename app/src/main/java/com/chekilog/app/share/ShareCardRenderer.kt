@@ -48,7 +48,8 @@ data class ShareCardConfig(
     val accentTheme: OshiColorOption = OshiColorOption.PINK,
     val items: List<ShareRankItem> = emptyList(),
     val pageIndex: Int = 0,
-    val showAllInOneCard: Boolean = false
+    val showAllInOneCard: Boolean = false,
+    val maxLongCardItems: Int = 0 // 0 = 全部
 )
 
 object ShareCardRenderer {
@@ -129,13 +130,23 @@ object ShareCardRenderer {
 
     private fun formatNumber(n: Int): String = NumberFormat.getNumberInstance(Locale.US).format(n)
 
+    fun getEffectiveLongCardItems(config: ShareCardConfig): List<ShareRankItem> {
+        return if (config.maxLongCardItems > 0) config.items.take(config.maxLongCardItems) else config.items
+    }
+
+    fun getCardHeight(config: ShareCardConfig): Int {
+        if (config.template == ShareCardTemplate.RANKING && config.showAllInOneCard) {
+            val shown = getEffectiveLongCardItems(config).size
+            if (shown > 0) {
+                return (322 + shown * 116 + 128).coerceAtLeast(760)
+            }
+        }
+        return 1350
+    }
+
     suspend fun renderBitmap(config: ShareCardConfig): Bitmap = withContext(Dispatchers.Default) {
         val width = 1080
-        val height = when {
-            config.template == ShareCardTemplate.RANKING && config.showAllInOneCard && config.items.size > 8 ->
-                (322 + config.items.size * 116 + 110).coerceAtLeast(1350)
-            else -> 1350
-        }
+        val height = getCardHeight(config)
         val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
 
@@ -263,14 +274,14 @@ object ShareCardRenderer {
         canvas.drawRoundRect(containerRect, 32f, 32f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardBg })
 
         val topItems = if (config.showAllInOneCard) {
-            config.items
+            getEffectiveLongCardItems(config)
         } else {
             val start = config.pageIndex * 8
             config.items.drop(start).take(8)
         }
         if (topItems.isEmpty()) return
         val maxCount = config.items.maxOf { it.count }.coerceAtLeast(1)
-        val slotCount = if (config.showAllInOneCard) topItems.size.coerceAtLeast(8) else 8
+        val slotCount = if (config.showAllInOneCard) topItems.size.coerceAtLeast(1) else 8
         val rowHeight = (containerRect.height() - 40f) / slotCount.toFloat()
 
         val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

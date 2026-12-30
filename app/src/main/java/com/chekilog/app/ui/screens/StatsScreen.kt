@@ -6,6 +6,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -43,9 +44,9 @@ import java.time.YearMonth
 import java.util.Locale
 
 private enum class PeriodMode(val label: String) {
-    ALL("全期間"),
+    MONTH("月份"),
     YEAR("年度"),
-    MONTH("月份")
+    ALL("全期間")
 }
 
 private enum class TallyMode(val label: String) {
@@ -76,7 +77,7 @@ fun StatsScreen(
     val scope = rememberCoroutineScope()
 
     var subTab by remember { mutableStateOf(0) } // 0=排行, 1=花費預算, 2=SNS分享卡
-    var periodMode by remember { mutableStateOf(PeriodMode.ALL) }
+    var periodMode by remember { mutableStateOf(PeriodMode.MONTH) }
     var selectedYear by remember { mutableStateOf(LocalDate.now().year) }
     var selectedMonth by remember { mutableStateOf(YearMonth.now()) }
     var tallyMode by remember { mutableStateOf(TallyMode.MEMBER) }
@@ -631,10 +632,19 @@ fun StatsScreen(
                 var showPercentage by remember { mutableStateOf(true) }
                 var showCost by remember { mutableStateOf(false) }
                 var darkCard by remember { mutableStateOf(false) }
-                var showAllInOneCard by remember { mutableStateOf(false) }
+                var showAllInOneCard by remember { mutableStateOf(true) }
+                var maxLongCardItems by remember { mutableIntStateOf(0) } // 0 = 全部
                 var pageIndex by remember { mutableIntStateOf(0) }
                 var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
                 var isRendering by remember { mutableStateOf(false) }
+
+                val totalMemberCount = memberRankingForShare.size
+                val effectiveMaxItems = if (maxLongCardItems <= 0 || maxLongCardItems >= totalMemberCount) {
+                    0
+                } else {
+                    maxLongCardItems
+                }
+                val displayedCount = if (effectiveMaxItems == 0) totalMemberCount else effectiveMaxItems
 
                 val totalPages = remember(template, showAllInOneCard, memberRankingForShare) {
                     if (showAllInOneCard && template == ShareCardTemplate.RANKING) 1
@@ -651,7 +661,7 @@ fun StatsScreen(
                 val shareConfig = remember(
                     template, periodLabel, totalCount, totalCost, activeDays,
                     showGroupName, showCount, showPercentage, showCost, darkCard,
-                    showAllInOneCard, pageIndex,
+                    showAllInOneCard, effectiveMaxItems, pageIndex,
                     state.settings.themeColor, state.settings.currencySymbol, memberRankingForShare
                 ) {
                     ShareCardConfig(
@@ -681,7 +691,8 @@ fun StatsScreen(
                             )
                         },
                         pageIndex = pageIndex.coerceIn(0, (totalPages - 1).coerceAtLeast(0)),
-                        showAllInOneCard = showAllInOneCard
+                        showAllInOneCard = showAllInOneCard,
+                        maxLongCardItems = effectiveMaxItems
                     )
                 }
 
@@ -742,11 +753,7 @@ fun StatsScreen(
 
                     // Live Card Preview
                     item {
-                        val previewRatio = if (template == ShareCardTemplate.RANKING && showAllInOneCard && memberRankingForShare.size > 8) {
-                            1080f / (322 + memberRankingForShare.size * 116 + 110).coerceAtLeast(1350).toFloat()
-                        } else {
-                            1080f / 1350f
-                        }
+                        val previewRatio = 1080f / ShareCardRenderer.getCardHeight(shareConfig).toFloat()
                         Surface(
                             shape = RoundedCornerShape(20.dp),
                             tonalElevation = 2.dp,
@@ -857,8 +864,72 @@ fun StatsScreen(
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
                                 Text("圖卡顯示項目", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                if (template == ShareCardTemplate.RANKING && memberRankingForShare.size > 8) {
-                                    ToggleRow("單張長圖顯示全部成員（關閉則自動分頁）", showAllInOneCard) { showAllInOneCard = it }
+                                if (template == ShareCardTemplate.RANKING && totalMemberCount > 0) {
+                                    ToggleRow("單張長圖模式（關閉則每 8 位自動分頁）", showAllInOneCard) { showAllInOneCard = it }
+                                    if (showAllInOneCard) {
+                                        Spacer(Modifier.height(6.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                "顯示成員數量",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                IconButton(
+                                                    onClick = {
+                                                        val cur = if (effectiveMaxItems == 0) totalMemberCount else effectiveMaxItems
+                                                        if (cur > 1) maxLongCardItems = cur - 1
+                                                    },
+                                                    enabled = displayedCount > 1,
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Icon(Icons.Default.Remove, contentDescription = "減少", modifier = Modifier.size(18.dp))
+                                                }
+                                                Text(
+                                                    text = if (effectiveMaxItems == 0) "全部 ($totalMemberCount)" else "$displayedCount 位",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                                IconButton(
+                                                    onClick = {
+                                                        val cur = if (effectiveMaxItems == 0) totalMemberCount else effectiveMaxItems
+                                                        if (cur < totalMemberCount) {
+                                                            maxLongCardItems = if (cur + 1 >= totalMemberCount) 0 else cur + 1
+                                                        }
+                                                    },
+                                                    enabled = effectiveMaxItems != 0 && displayedCount < totalMemberCount,
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Icon(Icons.Default.Add, contentDescription = "增加", modifier = Modifier.size(18.dp))
+                                                }
+                                            }
+                                        }
+                                        LazyRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)
+                                        ) {
+                                            val presets = listOf(5, 10, 15, 20).filter { it < totalMemberCount }
+                                            items(presets) { n ->
+                                                FilterChip(
+                                                    selected = effectiveMaxItems == n,
+                                                    onClick = { maxLongCardItems = n },
+                                                    label = { Text("Top $n") }
+                                                )
+                                            }
+                                            item {
+                                                FilterChip(
+                                                    selected = effectiveMaxItems == 0,
+                                                    onClick = { maxLongCardItems = 0 },
+                                                    label = { Text("全部 ($totalMemberCount)") }
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                                 ToggleRow("顯示團體名稱", showGroupName) { showGroupName = it }
                                 ToggleRow("顯示拍攝張數", showCount) { showCount = it }

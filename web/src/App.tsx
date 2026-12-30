@@ -16,6 +16,8 @@ import {
   Download,
   ArrowRight,
   Sparkles,
+  CalendarRange,
+  ExternalLink,
 } from 'lucide-react';
 import {
   ChekiAppData,
@@ -709,6 +711,18 @@ export default function App() {
               );
             })}
           </nav>
+          <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800/70">
+            <a
+              href="https://hkidolevent.vercel.app/"
+              target="_blank"
+              rel="noreferrer"
+              className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition"
+            >
+              <CalendarRange className="w-4 h-4 accent-text shrink-0" />
+              <span className="flex-1 truncate">HK地下偶像時間表</span>
+              <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            </a>
+          </div>
         </div>
 
         <div className="px-3 py-2.5 rounded-2xl bg-slate-100/70 dark:bg-slate-800/50 text-xs text-slate-500">

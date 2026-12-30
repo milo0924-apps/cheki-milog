@@ -22,6 +22,7 @@ import {
   ChevronUp,
   Search,
   BookOpen,
+  CalendarRange,
 } from 'lucide-react';
 import { ChekiAppData, OSHI_COLORS, formatMoney, formatNumber } from '../types';
 import { SyncSessionState, getEffectiveGoogleClientId } from '../googleSync';
@@ -523,6 +524,30 @@ export const SettingsView: React.FC<{
         </div>
       </section>
 
+      {/* 5.5 Related App: HK地下偶像時間表 */}
+      <section className="rounded-3xl p-5 bg-white dark:bg-[#181a24] border border-slate-200/70 dark:border-slate-800 space-y-3">
+        <div className="flex items-center gap-2 font-bold text-base">
+          <CalendarRange className="w-5 h-5 accent-text" /> 相關推薦 App
+        </div>
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="space-y-0.5 flex-1 min-w-[200px]">
+            <div className="font-bold text-sm">HK地下偶像時間表</div>
+            <p className="text-xs text-slate-500">
+              查詢香港地下偶像 Live 活動、演出時間表與場地資訊
+            </p>
+            <div className="text-[11px] font-semibold accent-text">hkidolevent.vercel.app</div>
+          </div>
+          <a
+            href="https://hkidolevent.vercel.app/"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl accent-bg text-white text-xs font-bold shadow-xs hover:opacity-95"
+          >
+            立即開啟 <ExternalLink className="w-3.5 h-3.5" />
+          </a>
+        </div>
+      </section>
+
       {/* 6. Android APK Download & Author Info */}
       <section className="rounded-3xl p-5 bg-white dark:bg-[#181a24] border border-slate-200/70 dark:border-slate-800 space-y-4">
         <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -540,7 +565,7 @@ export const SettingsView: React.FC<{
         </div>
 
         <p className="text-xs text-slate-500">
-          Chekmilog Web v1.6.2 · 純瀏覽器本機儲存（IndexedDB）＋ Google Drive 專屬自動同步 · 無廣告
+          Chekmilog Web v1.7.0 · 純瀏覽器本機儲存（IndexedDB）＋ Google Drive 專屬自動同步 · 無廣告
         </p>
 
         <button

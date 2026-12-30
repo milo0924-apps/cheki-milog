@@ -1,6 +1,7 @@
 package com.chekilog.app.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -16,12 +17,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.chekilog.app.data.ChekiRecordEntity
 import com.chekilog.app.data.DailyExpenseEntity
+import com.chekilog.app.data.GroupEntity
+import com.chekilog.app.data.MemberEntity
 import com.chekilog.app.ui.ChekiUiState
 import com.chekilog.app.ui.components.DailyExpenseCard
 import com.chekilog.app.ui.components.FormatUtils
+import com.chekilog.app.ui.components.MemberAvatar
 import com.chekilog.app.ui.components.RecordCard
 import java.time.LocalDate
 import java.time.YearMonth
@@ -36,7 +41,8 @@ fun HomeScreen(
     onPhotoClick: (String) -> Unit,
     onQuickImportClick: () -> Unit
 ) {
-    var searchQuery by remember { mutableStateOf("") }
+    var selectedMemberId by remember { mutableStateOf<Long?>(null) }
+    var showMemberFilterDialog by remember { mutableStateOf(false) }
     var selectedCategoryId by remember { mutableStateOf<Long?>(null) }
 
     val nowYm = remember { YearMonth.now() }
@@ -58,32 +64,43 @@ fun HomeScreen(
     val monthBudget = state.budgetForMonth(nowYm)
     val totalCount = remember(state.records) { state.records.sumOf { it.count } }
     val totalDays = remember(state.records) { state.records.map { it.dateEpochDay }.toSet().size }
-    val visibleMemberCount = remember(state.members) { state.members.count { !it.isHidden } }
+    val visibleMembers = remember(state.members) { state.members.filter { !it.isHidden } }
+    val visibleMemberCount = visibleMembers.size
 
-    val filteredRecords = remember(state.records, searchQuery, selectedCategoryId, state.memberMap, state.groupMap, state.eventMap, state.hallMap) {
-        state.records.filter { rec ->
-            val m = state.memberMap[rec.memberId]
-            if (m?.isHidden == true) return@filter false
-            if (selectedCategoryId != null && rec.categoryId != selectedCategoryId) return@filter false
-            if (searchQuery.isBlank()) return@filter true
-            val g = m?.groupId?.let { state.groupMap[it] }
-            val e = rec.eventId?.let { state.eventMap[it] }
-            val h = rec.hallId?.let { state.hallMap[it] }
-            m?.name?.contains(searchQuery, ignoreCase = true) == true ||
-                g?.name?.contains(searchQuery, ignoreCase = true) == true ||
-                e?.name?.contains(searchQuery, ignoreCase = true) == true ||
-                h?.name?.contains(searchQuery, ignoreCase = true) == true ||
-                rec.memo.contains(searchQuery, ignoreCase = true)
+    val countByMember = remember(state.records) {
+        state.records.groupBy { it.memberId }.mapValues { (_, list) -> list.sumOf { it.count } }
+    }
+    val sortedFilterMembers = remember(visibleMembers, countByMember) {
+        visibleMembers.sortedWith(
+            compareByDescending<MemberEntity> { countByMember[it.id] ?: 0 }
+                .thenBy { it.sortOrder }
+                .thenBy { it.name.lowercase() }
+        )
+    }
+
+    // Clear selected member if it became hidden or deleted
+    LaunchedEffect(selectedMemberId, state.memberMap) {
+        val sel = selectedMemberId?.let { state.memberMap[it] }
+        if (selectedMemberId != null && (sel == null || sel.isHidden)) {
+            selectedMemberId = null
         }
     }
 
-    val filteredExpenses = remember(state.dailyExpenses, searchQuery, selectedCategoryId) {
-        if (selectedCategoryId != null) emptyList()
-        else state.dailyExpenses.filter { exp ->
-            if (searchQuery.isBlank()) return@filter true
-            exp.title.contains(searchQuery, ignoreCase = true) ||
-                exp.note.contains(searchQuery, ignoreCase = true)
+    val selectedMember = selectedMemberId?.let { state.memberMap[it] }
+
+    val filteredRecords = remember(state.records, selectedMemberId, selectedCategoryId, state.memberMap) {
+        state.records.filter { rec ->
+            val m = state.memberMap[rec.memberId]
+            if (m?.isHidden == true) return@filter false
+            if (selectedMemberId != null && rec.memberId != selectedMemberId) return@filter false
+            if (selectedCategoryId != null && rec.categoryId != selectedCategoryId) return@filter false
+            true
         }
+    }
+
+    val filteredExpenses = remember(state.dailyExpenses, selectedMemberId, selectedCategoryId) {
+        if (selectedMemberId != null || selectedCategoryId != null) emptyList()
+        else state.dailyExpenses
     }
 
     val recordsByDay = remember(filteredRecords) {
@@ -267,25 +284,73 @@ fun HomeScreen(
             }
         }
 
-        // Search & Category filter
+        // Direct Member Filter Picker (Zero typing!) & Category filter
         if (state.records.isNotEmpty() || state.dailyExpenses.isNotEmpty()) {
             item {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("搜尋成員、團體、活動、門票或備註...") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Default.Close, contentDescription = "清除")
-                            }
-                        }
-                    },
-                    singleLine = true,
+                Surface(
                     shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 1.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { showMemberFilterDialog = true }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (selectedMember != null) {
+                            MemberAvatar(member = selectedMember, size = 34.dp, borderWidth = 2.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = selectedMember.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val gName = selectedMember.groupId?.let { state.groupMap[it]?.name }.orEmpty()
+                                val mCnt = filteredRecords.sumOf { it.count }
+                                Text(
+                                    text = buildString {
+                                        if (gName.isNotBlank()) append("$gName · ")
+                                        append("篩選結果 ${FormatUtils.number(mCnt)} 張")
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            IconButton(
+                                onClick = { selectedMemberId = null },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "清除成員篩選")
+                            }
+                        } else {
+                            Icon(
+                                Icons.Default.People,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "選擇成員篩選：全部成員",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                Icons.Default.ArrowDropDown,
+                                contentDescription = "展開成員選單",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             }
 
             if (state.categories.size > 1) {
@@ -407,4 +472,126 @@ fun HomeScreen(
             }
         }
     }
+
+    if (showMemberFilterDialog) {
+        HomeMemberFilterDialog(
+            members = sortedFilterMembers,
+            groupMap = state.groupMap,
+            countByMember = countByMember,
+            selectedMemberId = selectedMemberId,
+            onDismiss = { showMemberFilterDialog = false },
+            onSelect = { id ->
+                selectedMemberId = id
+                showMemberFilterDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun HomeMemberFilterDialog(
+    members: List<MemberEntity>,
+    groupMap: Map<Long, GroupEntity>,
+    countByMember: Map<Long, Int>,
+    selectedMemberId: Long?,
+    onDismiss: () -> Unit,
+    onSelect: (Long?) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("選擇成員篩選") },
+        text = {
+            LazyColumn(
+                modifier = Modifier.heightIn(max = 440.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                item(key = "all_members") {
+                    val isAll = selectedMemberId == null
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (isAll) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            )
+                            .clickable { onSelect(null) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.Groups,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            "全部成員（顯示全部紀錄）",
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (isAll) {
+                            Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+                items(members, key = { it.id }) { m ->
+                    val isSelected = m.id == selectedMemberId
+                    val gName = m.groupId?.let { groupMap[it]?.name }.orEmpty()
+                    val cnt = countByMember[m.id] ?: 0
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                else Color.Transparent
+                            )
+                            .clickable { onSelect(m.id) }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MemberAvatar(member = m, size = 38.dp, borderWidth = 2.dp, showFavoriteBadge = true)
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                m.name,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (gName.isNotBlank()) {
+                                Text(
+                                    gName,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Text(
+                            "${FormatUtils.number(cnt)} 張",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        if (isSelected) {
+                            Spacer(Modifier.width(6.dp))
+                            Icon(
+                                Icons.Default.Check,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("關閉") }
+        }
+    )
 }

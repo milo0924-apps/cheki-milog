@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, Share2, Edit3 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, Share2, Edit3, Plus, Minus } from 'lucide-react';
 import {
   ChekiAppData,
   ChekiRecordItem,
@@ -14,7 +14,14 @@ import {
   rgbCss,
 } from '../types';
 import { Avatar } from '../components/Avatar';
-import { ShareCardOptions, ShareRankRow, ShareTemplate, renderShareCardCanvas } from '../shareCard';
+import {
+  ShareCardOptions,
+  ShareRankRow,
+  ShareTemplate,
+  getShareCardHeight,
+  getShareCardTotalPages,
+  renderShareCardCanvas,
+} from '../shareCard';
 import { triggerDownload } from '../backup';
 
 type PeriodMode = 'all' | 'year' | 'month';
@@ -163,7 +170,7 @@ export const StatsView: React.FC<{
 }> = ({ data, imageUrls, onUpdateSettings, onSetMonthBudget, onNotify }) => {
   const now = new Date();
   const [subTab, setSubTab] = useState<'ranking' | 'budget' | 'share'>('ranking');
-  const [periodMode, setPeriodMode] = useState<PeriodMode>('all');
+  const [periodMode, setPeriodMode] = useState<PeriodMode>('month');
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [tallyMode, setTallyMode] = useState<TallyMode>('member');
@@ -175,6 +182,9 @@ export const StatsView: React.FC<{
   const [showPercentage, setShowPercentage] = useState(true);
   const [showCost, setShowCost] = useState(false);
   const [darkCard, setDarkCard] = useState(false);
+  const [showAllInOneCard, setShowAllInOneCard] = useState(true);
+  const [maxLongCardItems, setMaxLongCardItems] = useState(0); // 0 = 全部
+  const [pageIndex, setPageIndex] = useState(0);
   const [previewDataUrl, setPreviewDataUrl] = useState<string | null>(null);
   const [lastCanvas, setLastCanvas] = useState<HTMLCanvasElement | null>(null);
 
@@ -250,6 +260,35 @@ export const StatsView: React.FC<{
     return arr;
   }, [data, tY, tM]);
 
+  const totalMemberCount = memberRanking.length;
+  const effectiveMaxItems =
+    maxLongCardItems <= 0 || maxLongCardItems >= totalMemberCount ? 0 : maxLongCardItems;
+  const displayedCount = effectiveMaxItems === 0 ? totalMemberCount : effectiveMaxItems;
+  const totalSharePages = useMemo(
+    () =>
+      getShareCardTotalPages({
+        template,
+        items: memberRanking as unknown as ShareRankRow[],
+        showAllInOneCard,
+      }),
+    [template, memberRanking, showAllInOneCard]
+  );
+
+  useEffect(() => {
+    if (pageIndex >= totalSharePages) setPageIndex(0);
+  }, [totalSharePages, pageIndex, template]);
+
+  const previewCardHeight = useMemo(
+    () =>
+      getShareCardHeight({
+        template,
+        items: memberRanking as unknown as ShareRankRow[],
+        showAllInOneCard,
+        maxLongCardItems: effectiveMaxItems,
+      }),
+    [template, memberRanking, showAllInOneCard, effectiveMaxItems]
+  );
+
   // Live render SNS share card when on share tab
   useEffect(() => {
     if (subTab !== 'share') return;
@@ -279,6 +318,9 @@ export const StatsView: React.FC<{
       darkBackground: darkCard,
       accent: getOshiColor(data.settings.themeColor),
       items: shareItems,
+      showAllInOneCard,
+      maxLongCardItems: effectiveMaxItems,
+      pageIndex: Math.min(pageIndex, Math.max(0, totalSharePages - 1)),
     };
     renderShareCardCanvas(opts).then((canvas) => {
       if (cancelled) return;
@@ -300,6 +342,10 @@ export const StatsView: React.FC<{
     showPercentage,
     showCost,
     darkCard,
+    showAllInOneCard,
+    effectiveMaxItems,
+    pageIndex,
+    totalSharePages,
     data.settings.themeColor,
     data.settings.currencySymbol,
     memberRanking,
@@ -357,13 +403,13 @@ export const StatsView: React.FC<{
         ))}
       </div>
 
-      {/* Period Bar */}
+      {/* Period Bar (Month first!) */}
       <div className="flex flex-wrap items-center gap-2">
         {(
           [
-            ['all', '全期間'],
-            ['year', '年度'],
             ['month', '月份'],
+            ['year', '年度'],
+            ['all', '全期間'],
           ] as const
         ).map(([m, lbl]) => (
           <button
@@ -636,7 +682,34 @@ export const StatsView: React.FC<{
               ))}
             </div>
 
-            <div className="rounded-3xl overflow-hidden bg-slate-200 dark:bg-slate-800 shadow-lg aspect-[1080/1350] max-w-md mx-auto">
+            {totalSharePages > 1 && (
+              <div className="flex items-center justify-between px-3 py-2 rounded-2xl bg-white dark:bg-[#181a24] border border-slate-200/70 dark:border-slate-800 text-xs font-bold">
+                <button
+                  type="button"
+                  disabled={pageIndex === 0}
+                  onClick={() => setPageIndex((p) => Math.max(0, p - 1))}
+                  className="px-2.5 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35"
+                >
+                  ◀ 上一頁
+                </button>
+                <span>
+                  第 {pageIndex + 1} / {totalSharePages} 頁（共 {totalMemberCount} 位）
+                </span>
+                <button
+                  type="button"
+                  disabled={pageIndex >= totalSharePages - 1}
+                  onClick={() => setPageIndex((p) => Math.min(totalSharePages - 1, p + 1))}
+                  className="px-2.5 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35"
+                >
+                  下一頁 ▶
+                </button>
+              </div>
+            )}
+
+            <div
+              className="rounded-3xl overflow-hidden bg-slate-200 dark:bg-slate-800 shadow-lg max-w-md mx-auto"
+              style={{ aspectRatio: `1080 / ${previewCardHeight}` }}
+            >
               {previewDataUrl && (
                 <img src={previewDataUrl} alt="SNS 分享圖卡預覽" className="w-full h-full object-contain" />
               )}
@@ -661,6 +734,87 @@ export const StatsView: React.FC<{
 
             <div className="rounded-3xl p-5 bg-white dark:bg-[#181a24] border border-slate-200/70 dark:border-slate-800 space-y-3">
               <h3 className="font-bold text-sm">圖卡顯示項目</h3>
+
+              {template === 'ranking' && totalMemberCount > 0 && (
+                <div className="space-y-2.5 pb-2 border-b border-slate-100 dark:border-slate-800">
+                  <label className="flex items-center justify-between py-1 cursor-pointer text-sm">
+                    <span>單張長圖模式（關閉則每 8 位自動分頁）</span>
+                    <input
+                      type="checkbox"
+                      checked={showAllInOneCard}
+                      onChange={(e) => setShowAllInOneCard(e.target.checked)}
+                      className="w-5 h-5 accent-pink-500"
+                    />
+                  </label>
+
+                  {showAllInOneCard && (
+                    <div className="space-y-2 pt-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-medium">顯示成員數量</span>
+                        <div className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={displayedCount <= 1}
+                            onClick={() => {
+                              const cur = effectiveMaxItems === 0 ? totalMemberCount : effectiveMaxItems;
+                              if (cur > 1) setMaxLongCardItems(cur - 1);
+                            }}
+                            className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center disabled:opacity-35"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="text-xs font-extrabold accent-text min-w-[4.5rem] text-center">
+                            {effectiveMaxItems === 0 ? `全部 (${totalMemberCount})` : `${displayedCount} 位`}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={effectiveMaxItems === 0 || displayedCount >= totalMemberCount}
+                            onClick={() => {
+                              const cur = effectiveMaxItems === 0 ? totalMemberCount : effectiveMaxItems;
+                              if (cur < totalMemberCount) {
+                                setMaxLongCardItems(cur + 1 >= totalMemberCount ? 0 : cur + 1);
+                              }
+                            }}
+                            className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center disabled:opacity-35"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {[5, 10, 15, 20]
+                          .filter((n) => n < totalMemberCount)
+                          .map((n) => (
+                            <button
+                              key={n}
+                              type="button"
+                              onClick={() => setMaxLongCardItems(n)}
+                              className={`px-2.5 py-1 rounded-xl text-xs font-bold ${
+                                effectiveMaxItems === n
+                                  ? 'accent-bg text-white'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              Top {n}
+                            </button>
+                          ))}
+                        <button
+                          type="button"
+                          onClick={() => setMaxLongCardItems(0)}
+                          className={`px-2.5 py-1 rounded-xl text-xs font-bold ${
+                            effectiveMaxItems === 0
+                              ? 'accent-bg text-white'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          全部 ({totalMemberCount})
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {(
                 [
                   ['顯示團體名稱', showGroupName, setShowGroupName],

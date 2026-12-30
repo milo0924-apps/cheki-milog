@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Search, X, Upload, Ticket, Plus } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Users, ChevronDown, Check, X, Upload, Ticket, Plus } from 'lucide-react';
 import {
   ChekiAppData,
   ChekiRecordItem,
@@ -26,7 +26,8 @@ export const HomeView: React.FC<{
   onPhotoClick: (url: string) => void;
   onQuickImport: () => void;
 }> = ({ data, imageUrls, onAddRecord, onEditRecord, onAddExpense, onEditExpense, onPhotoClick, onQuickImport }) => {
-  const [query, setQuery] = useState('');
+  const [selectedMemberId, setSelectedMemberId] = useState<number | null>(null);
+  const [showMemberPicker, setShowMemberPicker] = useState(false);
   const [selectedCatId, setSelectedCatId] = useState<number | null>(null);
 
   const nowYm = epochDayToYearMonth(todayEpochDay());
@@ -62,32 +63,49 @@ export const HomeView: React.FC<{
   const monthBudget = budgetForMonth(data, nowYm);
   const totalCount = data.records.reduce((s, r) => s + r.count, 0);
   const totalDays = new Set(data.records.map((r) => r.dateEpochDay)).size;
-  const visibleMemberCount = useMemo(() => data.members.filter((m) => !m.isHidden).length, [data.members]);
+  const visibleMembers = useMemo(() => data.members.filter((m) => !m.isHidden), [data.members]);
+  const visibleMemberCount = visibleMembers.length;
+
+  const countByMember = useMemo(() => {
+    const map = new Map<number, number>();
+    data.records.forEach((r) => map.set(r.memberId, (map.get(r.memberId) ?? 0) + r.count));
+    return map;
+  }, [data.records]);
+
+  const sortedFilterMembers = useMemo(
+    () =>
+      [...visibleMembers].sort(
+        (a, b) =>
+          (countByMember.get(b.id) ?? 0) - (countByMember.get(a.id) ?? 0) ||
+          a.sortOrder - b.sortOrder ||
+          a.name.localeCompare(b.name)
+      ),
+    [visibleMembers, countByMember]
+  );
+
+  useEffect(() => {
+    if (selectedMemberId != null) {
+      const m = memberMap.get(selectedMemberId);
+      if (!m || m.isHidden) setSelectedMemberId(null);
+    }
+  }, [selectedMemberId, memberMap]);
+
+  const selectedMember = selectedMemberId != null ? memberMap.get(selectedMemberId) ?? null : null;
 
   const filteredRecords = useMemo(() => {
-    const q = query.trim().toLowerCase();
     return data.records.filter((r) => {
       const m = memberMap.get(r.memberId);
       if (m?.isHidden) return false;
+      if (selectedMemberId != null && r.memberId !== selectedMemberId) return false;
       if (selectedCatId != null && r.categoryId !== selectedCatId) return false;
-      if (!q) return true;
-      const g = m?.groupId != null ? groupMap.get(m.groupId) : '';
-      const ev = r.eventId != null ? eventMap.get(r.eventId) : '';
-      const hl = r.hallId != null ? hallMap.get(r.hallId) : '';
-      return (
-        (m?.name.toLowerCase().includes(q) ?? false) ||
-        (g?.toLowerCase().includes(q) ?? false) ||
-        (ev?.toLowerCase().includes(q) ?? false) ||
-        (hl?.toLowerCase().includes(q) ?? false) ||
-        r.memo.toLowerCase().includes(q)
-      );
+      return true;
     });
-  }, [data.records, query, selectedCatId, memberMap, groupMap, eventMap, hallMap]);
+  }, [data.records, selectedMemberId, selectedCatId, memberMap]);
 
   const groupedDays = useMemo(() => {
     const daySet = new Set<number>();
     filteredRecords.forEach((r) => daySet.add(r.dateEpochDay));
-    if (!query.trim() && selectedCatId == null) {
+    if (selectedMemberId == null && selectedCatId == null) {
       data.dailyExpenses.forEach((e) => daySet.add(e.dateEpochDay));
     }
     const recsByDay = new Map<number, ChekiRecordItem[]>();
@@ -108,9 +126,9 @@ export const HomeView: React.FC<{
       .map((day) => ({
         day,
         records: (recsByDay.get(day) ?? []).sort((a, b) => b.count - a.count || b.id - a.id),
-        expenses: !query.trim() && selectedCatId == null ? expsByDay.get(day) ?? [] : [],
+        expenses: selectedMemberId == null && selectedCatId == null ? expsByDay.get(day) ?? [] : [],
       }));
-  }, [filteredRecords, data.dailyExpenses, query, selectedCatId]);
+  }, [filteredRecords, data.dailyExpenses, selectedMemberId, selectedCatId]);
 
   const budgetRatio = monthBudget > 0 ? monthCost / monthBudget : 0;
 
@@ -191,18 +209,49 @@ export const HomeView: React.FC<{
         </div>
       )}
 
-      {/* Search + Quick Expense + Category Filter */}
+      {/* Direct Member Filter Picker (Zero typing!) + Quick Expense */}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜尋成員、團體、LiveHouse、活動或備註..."
-            className="w-full pl-10 pr-9 py-2.5 rounded-2xl bg-white dark:bg-[#181a24] border border-slate-200 dark:border-slate-800 text-sm"
-          />
-          {query && (
-            <button onClick={() => setQuery('')} className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600">
+        <div className="flex-1 min-w-[210px] flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowMemberPicker(true)}
+            className="flex-1 flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-white dark:bg-[#181a24] border border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 text-left transition"
+          >
+            {selectedMember ? (
+              <>
+                <Avatar
+                  member={selectedMember}
+                  imageUrl={selectedMember.imageName ? imageUrls[selectedMember.imageName] : null}
+                  size={28}
+                  borderWidth={2}
+                />
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-bold truncate">{selectedMember.name}</div>
+                  <div className="text-[11px] accent-text font-semibold truncate">
+                    {selectedMember.groupId != null && groupMap.get(selectedMember.groupId)
+                      ? `${groupMap.get(selectedMember.groupId)} · `
+                      : ''}
+                    篩選結果 {formatNumber(filteredRecords.reduce((s, r) => s + r.count, 0))} 張
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <Users className="w-4 h-4 accent-text shrink-0" />
+                <span className="flex-1 text-sm font-semibold text-slate-700 dark:text-slate-200 truncate">
+                  選擇成員篩選：全部成員
+                </span>
+              </>
+            )}
+            <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+          </button>
+          {selectedMember && (
+            <button
+              type="button"
+              onClick={() => setSelectedMemberId(null)}
+              title="清除成員篩選"
+              className="p-2.5 rounded-2xl bg-white dark:bg-[#181a24] border border-slate-200 dark:border-slate-800 text-slate-500 hover:text-rose-500"
+            >
               <X className="w-4 h-4" />
             </button>
           )}
@@ -214,6 +263,89 @@ export const HomeView: React.FC<{
           <Ticket className="w-4 h-4" /> 記門票/Drink
         </button>
       </div>
+
+      {/* Member Filter Modal */}
+      {showMemberPicker && (
+        <div
+          onClick={() => setShowMemberPicker(false)}
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white dark:bg-[#181a24] w-full sm:max-w-md max-h-[82vh] rounded-t-3xl sm:rounded-3xl flex flex-col overflow-hidden shadow-2xl"
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+              <h3 className="text-base font-extrabold inline-flex items-center gap-2">
+                <Users className="w-4 h-4 accent-text" /> 選擇成員篩選
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowMemberPicker(false)}
+                className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-3 overflow-y-auto space-y-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedMemberId(null);
+                  setShowMemberPicker(false);
+                }}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl text-left transition ${
+                  selectedMemberId == null
+                    ? 'bg-pink-500/12 accent-text font-bold'
+                    : 'bg-slate-50 dark:bg-slate-900/60 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <div className="w-9 h-9 rounded-full bg-pink-500/15 accent-text flex items-center justify-center shrink-0">
+                  <Users className="w-4 h-4" />
+                </div>
+                <span className="flex-1 text-sm font-bold">全部成員（顯示全部紀錄）</span>
+                {selectedMemberId == null && <Check className="w-4 h-4 accent-text shrink-0" />}
+              </button>
+
+              {sortedFilterMembers.map((m) => {
+                const isSelected = selectedMemberId === m.id;
+                const gName = m.groupId != null ? groupMap.get(m.groupId) : '';
+                const cnt = countByMember.get(m.id) ?? 0;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedMemberId(m.id);
+                      setShowMemberPicker(false);
+                    }}
+                    className={`w-full flex items-center gap-3 px-3 py-2 rounded-2xl text-left transition ${
+                      isSelected
+                        ? 'bg-pink-500/12'
+                        : 'hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                    }`}
+                  >
+                    <Avatar
+                      member={m}
+                      imageUrl={m.imageName ? imageUrls[m.imageName] : null}
+                      size={38}
+                      borderWidth={2}
+                      showFavoriteBadge
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-bold truncate">{m.name}</div>
+                      {gName && <div className="text-xs text-slate-500 truncate">{gName}</div>}
+                    </div>
+                    <span className="text-xs font-extrabold accent-text shrink-0">
+                      {formatNumber(cnt)} 張
+                    </span>
+                    {isSelected && <Check className="w-4 h-4 accent-text shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
 
       {data.categories.length > 1 && data.records.length > 0 && (
         <div className="flex flex-wrap gap-2">
