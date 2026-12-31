@@ -561,9 +561,23 @@ object BackupManager {
             }
         }
 
+        val existingRecords = dao.getAllRecords()
+        val existingRecKeys = existingRecords
+            .map { "${it.dateEpochDay}|${it.memberId}|${it.count}|${it.memo.trim()}" }
+            .toMutableSet()
+        val existingRecCreatedKeys = existingRecords
+            .filter { it.createdAt > 0L }
+            .map { "${it.dateEpochDay}|${it.memberId}|${it.createdAt}" }
+            .toMutableSet()
+
         val recordIdMap = mutableMapOf<Long, Long>()
         for (r in records) {
             val mappedMember = memberIdMap[r.memberId] ?: continue
+            val recKey = "${r.dateEpochDay}|$mappedMember|${r.count}|${r.memo.trim()}"
+            val createdKey = if (r.createdAt > 0L) "${r.dateEpochDay}|$mappedMember|${r.createdAt}" else ""
+            if (recKey in existingRecKeys || (createdKey.isNotEmpty() && createdKey in existingRecCreatedKeys)) {
+                continue
+            }
             val newId = dao.insertRecord(
                 r.copy(
                     id = 0,
@@ -573,6 +587,8 @@ object BackupManager {
                     hallId = r.hallId?.let { hallIdMap[it] }
                 )
             )
+            existingRecKeys.add(recKey)
+            if (createdKey.isNotEmpty()) existingRecCreatedKeys.add(createdKey)
             recordIdMap[r.id] = newId
         }
 

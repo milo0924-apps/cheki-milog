@@ -713,10 +713,21 @@ function mergeAppData(base: ChekiAppData, inc: ChekiAppData): ChekiAppData {
   }
 
   const records = [...base.records];
+  const existingRecKeys = new Set(
+    base.records.map((r) => `${r.dateEpochDay}|${r.memberId}|${r.count}|${(r.memo ?? '').trim()}`)
+  );
+  const existingRecCreatedKeys = new Set(
+    base.records.filter((r) => r.createdAt > 0).map((r) => `${r.dateEpochDay}|${r.memberId}|${r.createdAt}`)
+  );
   const recordIdMap = new Map<number, number>();
   for (const r of inc.records) {
     const mappedM = memberIdMap.get(r.memberId);
     if (mappedM == null) continue;
+    const recKey = `${r.dateEpochDay}|${mappedM}|${r.count}|${(r.memo ?? '').trim()}`;
+    const createdKey = r.createdAt > 0 ? `${r.dateEpochDay}|${mappedM}|${r.createdAt}` : '';
+    if (existingRecKeys.has(recKey) || (createdKey && existingRecCreatedKeys.has(createdKey))) {
+      continue;
+    }
     const nid = nextId(records);
     records.push({
       ...r,
@@ -726,6 +737,8 @@ function mergeAppData(base: ChekiAppData, inc: ChekiAppData): ChekiAppData {
       categoryId: r.categoryId != null ? catIdMap.get(r.categoryId) ?? null : null,
       hallId: r.hallId != null ? hallIdMap.get(r.hallId) ?? null : null,
     });
+    existingRecKeys.add(recKey);
+    if (createdKey) existingRecCreatedKeys.add(createdKey);
     recordIdMap.set(r.id, nid);
   }
 
@@ -744,7 +757,13 @@ function mergeAppData(base: ChekiAppData, inc: ChekiAppData): ChekiAppData {
   }));
 
   const dailyExpenses = [...base.dailyExpenses];
+  const existingExpKeys = new Set(
+    base.dailyExpenses.map((e) => `${e.dateEpochDay}|${e.title}|${e.amount}|${e.createdAt}|${(e.note ?? '').trim()}`)
+  );
   for (const d of inc.dailyExpenses) {
+    const expKey = `${d.dateEpochDay}|${d.title}|${d.amount}|${d.createdAt}|${(d.note ?? '').trim()}`;
+    if (existingExpKeys.has(expKey)) continue;
+    existingExpKeys.add(expKey);
     dailyExpenses.push({ ...d, id: nextId(dailyExpenses) });
   }
 
