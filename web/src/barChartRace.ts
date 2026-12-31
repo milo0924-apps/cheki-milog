@@ -169,15 +169,16 @@ export function buildBarChartRaceData(
     }
   }
 
-  if (keyframes.length === 1) {
-    const only = keyframes[0];
+  // Always prepend a 0-count starting keyframe so the race smoothly grows from 0
+  if (keyframes.length > 0) {
+    const first = keyframes[0];
     const zeroCounts: Record<string, number> = {};
-    for (const k of Object.keys(only.countsByKey)) zeroCounts[k] = 0;
+    for (const k of Object.keys(first.countsByKey)) zeroCounts[k] = 0;
     keyframes.unshift({
-      label: only.label,
+      label: first.label,
       countsByKey: zeroCounts,
-      rankIndexByKey: only.rankIndexByKey,
-      maxCount: Math.max(1, only.maxCount),
+      rankIndexByKey: first.rankIndexByKey,
+      maxCount: Math.max(1, first.maxCount),
       totalChekis: 0,
       activeDays: 0,
       memberCount: 0,

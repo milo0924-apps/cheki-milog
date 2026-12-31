@@ -145,14 +145,14 @@ object BarChartRaceRenderer {
             }
         }
 
-        // If only 1 keyframe, prepend a gentle ramp-up start frame so the bars still animate!
-        if (keyframes.size == 1) {
-            val only = keyframes.first()
+        // Always prepend a 0-count starting keyframe so the race smoothly grows from 0
+        if (keyframes.isNotEmpty()) {
+            val first = keyframes.first()
             val zeroStart = RaceKeyframe(
-                label = only.label,
-                countsByKey = only.countsByKey.mapValues { 0 },
-                rankIndexByKey = only.rankIndexByKey,
-                maxCount = only.maxCount.coerceAtLeast(1),
+                label = first.label,
+                countsByKey = first.countsByKey.mapValues { 0 },
+                rankIndexByKey = first.rankIndexByKey,
+                maxCount = first.maxCount.coerceAtLeast(1),
                 totalChekis = 0,
                 activeDays = 0,
                 memberCount = 0
