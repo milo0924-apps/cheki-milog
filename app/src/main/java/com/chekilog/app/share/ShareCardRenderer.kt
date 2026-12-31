@@ -184,20 +184,17 @@ object ShareCardRenderer {
             )
         }
 
-        // Footer branding (without personal name stamp)
-        val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = textSecondary
-            textSize = 26f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-        }
+        // Footer page number only (no watermark)
         val pageCount = getTotalPages(config)
-        val footerText = if (pageCount > 1 && !config.showAllInOneCard) {
-            "Chekmilog · 第 ${config.pageIndex + 1} / $pageCount 頁"
-        } else {
-            "Chekmilog"
+        if (pageCount > 1 && !config.showAllInOneCard) {
+            val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = textSecondary
+                textSize = 26f
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+            }
+            canvas.drawText("第 ${config.pageIndex + 1} / $pageCount 頁", width / 2f, height - 36f, footerPaint)
         }
-        canvas.drawText(footerText, width / 2f, height - 36f, footerPaint)
         bmp
     }
 
@@ -677,14 +674,19 @@ object ShareCardRenderer {
             type = "image/png"
             putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (uris.isNotEmpty()) {
+                val clip = android.content.ClipData.newRawUri("", uris[0])
+                for (i in 1 until uris.size) clip.addItem(android.content.ClipData.Item(uris[i]))
+                clipData = clip
+            }
         }
         val chooser = Intent.createChooser(intent, chooserTitle).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(chooser)
     }
 
-    suspend fun shareBitmap(context: Context, bitmap: Bitmap, chooserTitle: String = "分享 ChekiLog 成果圖卡") {
+    suspend fun shareBitmap(context: Context, bitmap: Bitmap, chooserTitle: String = "分享成果圖卡") {
         val file = withContext(Dispatchers.IO) {
             val dir = File(context.cacheDir, "share_cards").apply { mkdirs() }
             val f = File(dir, "chekilog_card_${System.currentTimeMillis()}.png")
@@ -695,10 +697,11 @@ object ShareCardRenderer {
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = android.content.ClipData.newRawUri("", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         val chooser = Intent.createChooser(intent, chooserTitle).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(chooser)
     }
@@ -708,10 +711,11 @@ object ShareCardRenderer {
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = android.content.ClipData.newRawUri("", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         val chooser = Intent.createChooser(intent, chooserTitle).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(chooser)
     }

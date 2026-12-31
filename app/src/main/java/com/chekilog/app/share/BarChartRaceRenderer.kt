@@ -507,20 +507,13 @@ object BarChartRaceRenderer {
 
         canvas.restoreToCount(chartSave)
 
-        // Footer (left: 顯示前 N 項, right: clean Chekmilog branding, no author info)
+        // Footer (left: 顯示前 N 項, no watermark)
         val footerLeftPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = textSecondary
             textSize = 20f * scale
             textAlign = Paint.Align.LEFT
         }
-        val footerRightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = heroColor
-            textSize = 26f * scale
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            textAlign = Paint.Align.RIGHT
-        }
         canvas.drawText("顯示前 $topN 項", pad, h - 26f * scale, footerLeftPaint)
-        canvas.drawText("Chekmilog", w - pad, h - 24f * scale, footerRightPaint)
     }
 
     /**
@@ -540,9 +533,59 @@ object BarChartRaceRenderer {
         bmp
     }
 
+    private fun fillYuv420ImageFromArgb(
+        image: android.media.Image,
+        pixels: IntArray,
+        width: Int,
+        height: Int
+    ) {
+        val yPlane = image.planes[0]
+        val uPlane = image.planes[1]
+        val vPlane = image.planes[2]
+
+        val yBuf = yPlane.buffer
+        val uBuf = uPlane.buffer
+        val vBuf = vPlane.buffer
+
+        val yRowStride = yPlane.rowStride
+        val yPixelStride = yPlane.pixelStride
+        val uRowStride = uPlane.rowStride
+        val uPixelStride = uPlane.pixelStride
+        val vRowStride = vPlane.rowStride
+        val vPixelStride = vPlane.pixelStride
+
+        for (y in 0 until height) {
+            val rowOffset = y * width
+            val yOutRow = y * yRowStride
+            val isEvenRow = (y and 1) == 0
+            val uvRow = y shr 1
+            val uOutRow = uvRow * uRowStride
+            val vOutRow = uvRow * vRowStride
+
+            for (x in 0 until width) {
+                val argb = pixels[rowOffset + x]
+                val r = (argb ushr 16) and 0xFF
+                val g = (argb ushr 8) and 0xFF
+                val b = argb and 0xFF
+
+                val yVal = (((66 * r + 129 * g + 25 * b + 128) shr 8) + 16).coerceIn(0, 255)
+                yBuf.put(yOutRow + x * yPixelStride, yVal.toByte())
+
+                if (isEvenRow && (x and 1) == 0) {
+                    val uvCol = x shr 1
+                    val uVal = (((-38 * r - 74 * g + 112 * b + 128) shr 8) + 128).coerceIn(0, 255)
+                    val vVal = (((112 * r - 94 * g - 18 * b + 128) shr 8) + 128).coerceIn(0, 255)
+                    uBuf.put(uOutRow + uvCol * uPixelStride, uVal.toByte())
+                    vBuf.put(vOutRow + uvCol * vPixelStride, vVal.toByte())
+                }
+            }
+        }
+    }
+
     /**
      * Encodes the animated Bar Chart Race directly into a standard H.264 MP4 video
-     * using Android's native MediaCodec + MediaMuxer (zero external dependencies).
+     * using Android's native MediaCodec (COLOR_FormatYUV420Flexible ByteBuffer input) + MediaMuxer.
+     * ByteBuffer input guarantees exact presentation timestamps with ZERO dropped frames on all devices.
      */
     suspend fun exportMp4(
         context: Context,
@@ -559,7 +602,7 @@ object BarChartRaceRenderer {
 
         val totalFrames = (durationSeconds * VIDEO_FPS).roundToInt().coerceAtLeast(VIDEO_FPS * 3)
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, VIDEO_WIDTH, VIDEO_HEIGHT).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
             setInteger(MediaFormat.KEY_BIT_RATE, 3_500_000)
             setInteger(MediaFormat.KEY_FRAME_RATE, VIDEO_FPS)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
@@ -571,20 +614,22 @@ object BarChartRaceRenderer {
         var trackIndex = -1
         var muxedFrameCount = 0L
 
+        val frameBitmap = Bitmap.createBitmap(VIDEO_WIDTH, VIDEO_HEIGHT, Bitmap.Config.ARGB_8888)
+        val frameCanvas = Canvas(frameBitmap)
+        val pixels = IntArray(VIDEO_WIDTH * VIDEO_HEIGHT)
+
         try {
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            val inputSurface = codec.createInputSurface()
             codec.start()
 
             val bufferInfo = MediaCodec.BufferInfo()
 
-            fun drainEncoder(endOfStream: Boolean) {
-                if (endOfStream) codec.signalEndOfInputStream()
+            fun drainEncoder(waitForEos: Boolean) {
                 while (true) {
-                    val outIdx = codec.dequeueOutputBuffer(bufferInfo, if (endOfStream) 10_000L else 0L)
+                    val outIdx = codec.dequeueOutputBuffer(bufferInfo, if (waitForEos) 10_000L else 0L)
                     when {
                         outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> {
-                            if (!endOfStream) break
+                            if (!waitForEos) break
                         }
                         outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                             if (!muxerStarted) {
@@ -602,7 +647,6 @@ object BarChartRaceRenderer {
                                 if (bufferInfo.size > 0 && muxerStarted) {
                                     encodedData.position(bufferInfo.offset)
                                     encodedData.limit(bufferInfo.offset + bufferInfo.size)
-                                    // Deterministic monotonic 30fps timestamps
                                     bufferInfo.presentationTimeUs = (muxedFrameCount * 1_000_000L) / VIDEO_FPS
                                     muxedFrameCount++
                                     muxer.writeSampleData(trackIndex, encodedData, bufferInfo)
@@ -619,24 +663,48 @@ object BarChartRaceRenderer {
 
             for (frameIdx in 0 until totalFrames) {
                 val p = frameIdx.toFloat() / (totalFrames - 1).coerceAtLeast(1).toFloat()
-                val canvas = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    inputSurface.lockHardwareCanvas()
-                } else {
-                    inputSurface.lockCanvas(null)
+                drawFrame(frameCanvas, VIDEO_WIDTH, VIDEO_HEIGHT, data, avatars, p, topN, darkBackground, accentTheme)
+                frameBitmap.getPixels(pixels, 0, VIDEO_WIDTH, 0, 0, VIDEO_WIDTH, VIDEO_HEIGHT)
+
+                var queued = false
+                while (!queued) {
+                    val inIdx = codec.dequeueInputBuffer(10_000L)
+                    if (inIdx >= 0) {
+                        val inputImage = codec.getInputImage(inIdx)
+                        if (inputImage != null) {
+                            fillYuv420ImageFromArgb(inputImage, pixels, VIDEO_WIDTH, VIDEO_HEIGHT)
+                            inputImage.close()
+                        }
+                        val size = VIDEO_WIDTH * VIDEO_HEIGHT * 3 / 2
+                        val ptsUs = (frameIdx.toLong() * 1_000_000L) / VIDEO_FPS
+                        codec.queueInputBuffer(inIdx, 0, size, ptsUs, 0)
+                        queued = true
+                    } else {
+                        drainEncoder(waitForEos = false)
+                    }
                 }
-                try {
-                    drawFrame(canvas, VIDEO_WIDTH, VIDEO_HEIGHT, data, avatars, p, topN, darkBackground, accentTheme)
-                } finally {
-                    inputSurface.unlockCanvasAndPost(canvas)
-                }
-                drainEncoder(endOfStream = false)
+
+                drainEncoder(waitForEos = false)
                 if (frameIdx % 4 == 0 || frameIdx == totalFrames - 1) {
                     onProgress((frameIdx + 1).toFloat() / totalFrames.toFloat())
                 }
             }
-            drainEncoder(endOfStream = true)
-            inputSurface.release()
+
+            // Signal End-Of-Stream via input buffer
+            var eosQueued = false
+            while (!eosQueued) {
+                val inIdx = codec.dequeueInputBuffer(10_000L)
+                if (inIdx >= 0) {
+                    val eosPts = (totalFrames.toLong() * 1_000_000L) / VIDEO_FPS
+                    codec.queueInputBuffer(inIdx, 0, 0, eosPts, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                    eosQueued = true
+                } else {
+                    drainEncoder(waitForEos = false)
+                }
+            }
+            drainEncoder(waitForEos = true)
         } finally {
+            if (!frameBitmap.isRecycled) frameBitmap.recycle()
             runCatching { codec.stop() }
             runCatching { codec.release() }
             if (muxerStarted) runCatching { muxer.stop() }

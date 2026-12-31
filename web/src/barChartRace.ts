@@ -452,18 +452,13 @@ export function drawBarChartRaceFrame(
 
   ctx.restore();
 
-  // Footer
+  // Footer (no watermark)
   ctx.globalAlpha = 1;
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = textSecondary;
   ctx.font = `500 ${Math.round(20 * scale)}px system-ui, sans-serif`;
   ctx.textAlign = 'left';
   ctx.fillText(`顯示前 ${topN} 項`, pad, height - 26 * scale);
-
-  ctx.fillStyle = heroColor;
-  ctx.font = `800 ${Math.round(26 * scale)}px system-ui, sans-serif`;
-  ctx.textAlign = 'right';
-  ctx.fillText('Chekmilog', width - pad, height - 24 * scale);
 
   ctx.restore();
 }

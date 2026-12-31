@@ -470,12 +470,16 @@ export const StatsView: React.FC<{
     if (!lastCanvas) return;
     const blob: Blob | null = await new Promise((res) => lastCanvas.toBlob(res, 'image/png'));
     if (!blob) return;
-    const file = new File([blob], 'Chekmilog_card.png', { type: 'image/png' });
+    const file = new File([blob], 'cheki_card.png', { type: 'image/png' });
     if (navigator.share && navigator.canShare?.({ files: [file] })) {
-      await navigator.share({ files: [file], title: 'Chekmilog 成果分享' });
-    } else {
-      handleDownloadCard();
+      try {
+        await navigator.share({ files: [file], title: '成果分享' });
+        return;
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return;
+      }
     }
+    handleDownloadCard();
   };
 
   const handleExportRaceVideo = async (share: boolean) => {
@@ -493,15 +497,19 @@ export const StatsView: React.FC<{
         raceDurationSec,
         (p) => setVideoExportProgress(p)
       );
-      const filename = `Chekmilog_race_${Date.now()}.${ext}`;
+      const filename = `cheki_race_${Date.now()}.${ext}`;
       if (share) {
         const file = new File([blob], filename, { type: mimeType });
         if (navigator.share && navigator.canShare?.({ files: [file] })) {
-          await navigator.share({ files: [file], title: 'Chekmilog 動態跑分表' });
-        } else {
-          triggerDownload(blob, filename);
-          onNotify(`已下載動態跑分表影片 (.${ext})！`);
+          try {
+            await navigator.share({ files: [file], title: '動態跑分表' });
+            return;
+          } catch (err: any) {
+            if (err?.name === 'AbortError') return;
+          }
         }
+        triggerDownload(blob, filename);
+        onNotify(`已下載動態跑分表影片 (.${ext})，可直接從相簿／檔案分享！`);
       } else {
         triggerDownload(blob, filename);
         onNotify(`已下載動態跑分表影片 (.${ext})！`);

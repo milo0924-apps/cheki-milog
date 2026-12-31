@@ -444,14 +444,14 @@ export async function renderShareCardCanvas(opts: ShareCardOptions): Promise<HTM
     });
   }
 
-  // Footer watermark (no personal author stamp)
+  // Footer page number only (no watermark)
   const totalPages = getShareCardTotalPages(opts);
-  const footerText =
-    totalPages > 1 && !showAllInOne ? `Chekmilog · 第 ${pageIndex + 1} / ${totalPages} 頁` : 'Chekmilog';
-  ctx.textAlign = 'center';
-  ctx.fillStyle = textSecondary;
-  ctx.font = '700 26px system-ui, sans-serif';
-  ctx.fillText(footerText, width / 2, height - 36);
+  if (totalPages > 1 && !showAllInOne) {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = textSecondary;
+    ctx.font = '700 26px system-ui, sans-serif';
+    ctx.fillText(`第 ${pageIndex + 1} / ${totalPages} 頁`, width / 2, height - 36);
+  }
 
   return canvas;
 }
