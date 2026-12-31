@@ -17,6 +17,7 @@ import java.util.Locale
 
 enum class ShareCardTemplate(val label: String) {
     RANKING("排行清單卡"),
+    BAR_RACE("動態跑分表"),
     PHOTO_GRID("拍立得九宮格"),
     REPORT("成果摘要報表")
 }
@@ -172,7 +173,7 @@ object ShareCardRenderer {
         canvas.drawCircle(60f, height - 120f, 180f, decoPaint)
 
         when (config.template) {
-            ShareCardTemplate.RANKING -> drawRankingTemplate(
+            ShareCardTemplate.RANKING, ShareCardTemplate.BAR_RACE -> drawRankingTemplate(
                 canvas, width, height, config, accent, cardBg, textPrimary, textSecondary, dividerColor
             )
             ShareCardTemplate.PHOTO_GRID -> drawPhotoGridTemplate(
@@ -201,7 +202,7 @@ object ShareCardRenderer {
     }
 
     fun getPageSize(template: ShareCardTemplate): Int = when (template) {
-        ShareCardTemplate.RANKING -> 8
+        ShareCardTemplate.RANKING, ShareCardTemplate.BAR_RACE -> 8
         ShareCardTemplate.PHOTO_GRID -> 9
         ShareCardTemplate.REPORT -> 4
     }

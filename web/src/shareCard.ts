@@ -1,6 +1,6 @@
 import { OshiColorOption, formatNumber } from './types';
 
-export type ShareTemplate = 'ranking' | 'photo_grid' | 'report';
+export type ShareTemplate = 'ranking' | 'bar_race' | 'photo_grid' | 'report';
 
 export interface ShareRankRow {
   rank: number;

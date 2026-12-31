@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, Share2, Edit3, Plus, Minus } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Download, Share2, Edit3, Plus, Minus, Play, Pause, RotateCcw, Film } from 'lucide-react';
 import {
   ChekiAppData,
   ChekiRecordItem,
@@ -23,6 +23,14 @@ import {
   renderShareCardCanvas,
 } from '../shareCard';
 import { triggerDownload } from '../backup';
+import {
+  RACE_CANVAS_HEIGHT,
+  RACE_CANVAS_WIDTH,
+  buildBarChartRaceData,
+  drawBarChartRaceFrame,
+  preloadRaceAvatars,
+  recordBarChartRaceVideo,
+} from '../barChartRace';
 
 type PeriodMode = 'all' | 'year' | 'month';
 type TallyMode = 'member' | 'group' | 'category';
@@ -188,6 +196,18 @@ export const StatsView: React.FC<{
   const [previewDataUrl, setPreviewDataUrl] = useState<string | null>(null);
   const [lastCanvas, setLastCanvas] = useState<HTMLCanvasElement | null>(null);
 
+  // Bar Chart Race state
+  const [raceTopN, setRaceTopN] = useState(12);
+  const [raceDurationSec, setRaceDurationSec] = useState(10);
+  const [raceProgress, setRaceProgress] = useState(1);
+  const [racePlaying, setRacePlaying] = useState(false);
+  const [isExportingVideo, setIsExportingVideo] = useState(false);
+  const [videoExportProgress, setVideoExportProgress] = useState(0);
+  const [raceAvatars, setRaceAvatars] = useState<Record<string, HTMLImageElement | null>>({});
+  const raceCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const raceProgressRef = useRef(raceProgress);
+  raceProgressRef.current = raceProgress;
+
   const mergeSame = data.settings.mergeSamePerson;
   const selectedYm = `${year}-${String(month).padStart(2, '0')}`;
 
@@ -299,9 +319,83 @@ export const StatsView: React.FC<{
     [template, memberRanking, showAllInOneCard, effectiveMaxItems]
   );
 
-  // Live render SNS share card when on share tab
+  const raceData = useMemo(() => {
+    if (subTab !== 'share' || template !== 'bar_race') return null;
+    return buildBarChartRaceData(filteredRecords, data, imageUrls, mergeSame, periodMode === 'month');
+  }, [subTab, template, filteredRecords, data, imageUrls, mergeSame, periodMode]);
+
   useEffect(() => {
-    if (subTab !== 'share') return;
+    if (!raceData) return;
+    let cancelled = false;
+    preloadRaceAvatars(raceData.members).then((map) => {
+      if (!cancelled) setRaceAvatars(map);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [raceData]);
+
+  // Auto-play when entering bar_race or changing period
+  useEffect(() => {
+    if (subTab === 'share' && template === 'bar_race' && raceData && raceData.keyframes.length > 0) {
+      setRaceProgress(0);
+      setRacePlaying(true);
+    } else {
+      setRacePlaying(false);
+    }
+  }, [subTab, template, raceData]);
+
+  // Live 60fps animation loop for Bar Chart Race
+  useEffect(() => {
+    if (subTab !== 'share' || template !== 'bar_race' || !racePlaying || !raceData || raceData.keyframes.length === 0) {
+      return;
+    }
+    let rafId = 0;
+    let lastTime = performance.now();
+    const totalMs = Math.max(3000, raceDurationSec * 1000);
+    if (raceProgressRef.current >= 0.999) {
+      raceProgressRef.current = 0;
+      setRaceProgress(0);
+    }
+    const tick = (now: number) => {
+      const dt = now - lastTime;
+      lastTime = now;
+      const nextP = Math.min(1, raceProgressRef.current + dt / totalMs);
+      raceProgressRef.current = nextP;
+      setRaceProgress(nextP);
+      if (nextP < 1) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        setRacePlaying(false);
+      }
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [subTab, template, racePlaying, raceDurationSec, raceData]);
+
+  // Draw current Bar Chart Race frame onto canvas
+  useEffect(() => {
+    if (subTab !== 'share' || template !== 'bar_race' || !raceData) return;
+    const canvas = raceCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    drawBarChartRaceFrame(
+      ctx,
+      RACE_CANVAS_WIDTH,
+      RACE_CANVAS_HEIGHT,
+      raceData,
+      raceAvatars,
+      raceProgress,
+      raceTopN,
+      darkCard,
+      getOshiColor(data.settings.themeColor)
+    );
+  }, [subTab, template, raceData, raceAvatars, raceProgress, raceTopN, darkCard, data.settings.themeColor]);
+
+  // Live render SNS share card when on share tab (static templates)
+  useEffect(() => {
+    if (subTab !== 'share' || template === 'bar_race') return;
     let cancelled = false;
     const shareItems: ShareRankRow[] = memberRanking.map((r) => ({
       rank: r.rank,
@@ -381,6 +475,41 @@ export const StatsView: React.FC<{
       await navigator.share({ files: [file], title: 'Chekmilog 成果分享' });
     } else {
       handleDownloadCard();
+    }
+  };
+
+  const handleExportRaceVideo = async (share: boolean) => {
+    if (!raceData || raceData.keyframes.length === 0 || isExportingVideo) return;
+    setRacePlaying(false);
+    setIsExportingVideo(true);
+    setVideoExportProgress(0);
+    try {
+      const { blob, ext, mimeType } = await recordBarChartRaceVideo(
+        raceData,
+        raceAvatars,
+        raceTopN,
+        darkCard,
+        getOshiColor(data.settings.themeColor),
+        raceDurationSec,
+        (p) => setVideoExportProgress(p)
+      );
+      const filename = `Chekmilog_race_${Date.now()}.${ext}`;
+      if (share) {
+        const file = new File([blob], filename, { type: mimeType });
+        if (navigator.share && navigator.canShare?.({ files: [file] })) {
+          await navigator.share({ files: [file], title: 'Chekmilog 動態跑分表' });
+        } else {
+          triggerDownload(blob, filename);
+          onNotify(`已下載動態跑分表影片 (.${ext})！`);
+        }
+      } else {
+        triggerDownload(blob, filename);
+        onNotify(`已下載動態跑分表影片 (.${ext})！`);
+      }
+    } catch (err: any) {
+      onNotify(`影片匯出失敗：${err?.message ?? '瀏覽器不支援錄製'}`);
+    } finally {
+      setIsExportingVideo(false);
     }
   };
 
@@ -678,6 +807,7 @@ export const StatsView: React.FC<{
               {(
                 [
                   ['ranking', '排行清單卡'],
+                  ['bar_race', '動態跑分表'],
                   ['photo_grid', '拍立得九宮格'],
                   ['report', '成果摘要報表'],
                 ] as const
@@ -696,159 +826,330 @@ export const StatsView: React.FC<{
               ))}
             </div>
 
-            {totalSharePages > 1 && (
-              <div className="flex items-center justify-between px-3 py-2 rounded-2xl bg-white dark:bg-[#181a24] border border-slate-200/70 dark:border-slate-800 text-xs font-bold">
-                <button
-                  type="button"
-                  disabled={pageIndex === 0}
-                  onClick={() => setPageIndex((p) => Math.max(0, p - 1))}
-                  className="px-2.5 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35"
+            {template === 'bar_race' ? (
+              <div className="space-y-3">
+                <div
+                  className="relative rounded-3xl overflow-hidden bg-slate-200 dark:bg-slate-800 shadow-lg max-w-md mx-auto"
+                  style={{ aspectRatio: `${RACE_CANVAS_WIDTH} / ${RACE_CANVAS_HEIGHT}` }}
                 >
-                  ◀ 上一頁
-                </button>
-                <span>
-                  第 {pageIndex + 1} / {totalSharePages} 頁（共 {totalMemberCount} 位）
-                </span>
-                <button
-                  type="button"
-                  disabled={pageIndex >= totalSharePages - 1}
-                  onClick={() => setPageIndex((p) => Math.min(totalSharePages - 1, p + 1))}
-                  className="px-2.5 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35"
-                >
-                  下一頁 ▶
-                </button>
-              </div>
-            )}
+                  <canvas
+                    ref={raceCanvasRef}
+                    width={RACE_CANVAS_WIDTH}
+                    height={RACE_CANVAS_HEIGHT}
+                    className="w-full h-full block"
+                  />
+                  {!racePlaying && !isExportingVideo && (raceData?.keyframes.length ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (raceProgress >= 0.99) setRaceProgress(0);
+                        setRacePlaying(true);
+                      }}
+                      className="absolute inset-0 flex items-center justify-center bg-black/15 hover:bg-black/25 transition"
+                    >
+                      <span className="w-14 h-14 rounded-full bg-black/60 text-white flex items-center justify-center shadow-lg">
+                        {raceProgress >= 0.99 ? <RotateCcw className="w-6 h-6" /> : <Play className="w-7 h-7 ml-0.5" />}
+                      </span>
+                    </button>
+                  )}
+                </div>
 
-            <div
-              className="rounded-3xl overflow-hidden bg-slate-200 dark:bg-slate-800 shadow-lg max-w-md mx-auto"
-              style={{ aspectRatio: `1080 / ${previewCardHeight}` }}
-            >
-              {previewDataUrl && (
-                <img src={previewDataUrl} alt="SNS 分享圖卡預覽" className="w-full h-full object-contain" />
-              )}
-            </div>
+                {/* Playback bar */}
+                <div className="max-w-md mx-auto rounded-2xl px-3 py-2 bg-white dark:bg-[#181a24] border border-slate-200/70 dark:border-slate-800 flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (racePlaying) {
+                        setRacePlaying(false);
+                      } else {
+                        if (raceProgress >= 0.99) setRaceProgress(0);
+                        setRacePlaying(true);
+                      }
+                    }}
+                    className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800"
+                  >
+                    {racePlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.002}
+                    value={raceProgress}
+                    onChange={(e) => {
+                      setRacePlaying(false);
+                      setRaceProgress(Number(e.target.value));
+                    }}
+                    className="flex-1 accent-pink-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRaceProgress(0);
+                      setRacePlaying(true);
+                    }}
+                    className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800"
+                    title="重播"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                {totalSharePages > 1 && (
+                  <div className="flex items-center justify-between px-3 py-2 rounded-2xl bg-white dark:bg-[#181a24] border border-slate-200/70 dark:border-slate-800 text-xs font-bold">
+                    <button
+                      type="button"
+                      disabled={pageIndex === 0}
+                      onClick={() => setPageIndex((p) => Math.max(0, p - 1))}
+                      className="px-2.5 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35"
+                    >
+                      ◀ 上一頁
+                    </button>
+                    <span>
+                      第 {pageIndex + 1} / {totalSharePages} 頁（共 {totalMemberCount} 位）
+                    </span>
+                    <button
+                      type="button"
+                      disabled={pageIndex >= totalSharePages - 1}
+                      onClick={() => setPageIndex((p) => Math.min(totalSharePages - 1, p + 1))}
+                      className="px-2.5 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35"
+                    >
+                      下一頁 ▶
+                    </button>
+                  </div>
+                )}
+
+                <div
+                  className="rounded-3xl overflow-hidden bg-slate-200 dark:bg-slate-800 shadow-lg max-w-md mx-auto"
+                  style={{ aspectRatio: `1080 / ${previewCardHeight}` }}
+                >
+                  {previewDataUrl && (
+                    <img src={previewDataUrl} alt="SNS 分享圖卡預覽" className="w-full h-full object-contain" />
+                  )}
+                </div>
+              </>
+            )}
           </div>
 
           <div className="lg:col-span-6 space-y-4">
-            <div className="flex gap-2.5">
-              <button
-                onClick={handleDownloadCard}
-                className="flex-1 py-3 rounded-2xl accent-bg text-white font-bold text-sm inline-flex items-center justify-center gap-2"
-              >
-                <Download className="w-4 h-4" /> 下載高解析 PNG
-              </button>
-              <button
-                onClick={handleShareCard}
-                className="flex-1 py-3 rounded-2xl bg-white dark:bg-[#181a24] border border-slate-200 dark:border-slate-700 font-bold text-sm inline-flex items-center justify-center gap-2"
-              >
-                <Share2 className="w-4 h-4" /> 分享圖卡
-              </button>
-            </div>
+            {template === 'bar_race' ? (
+              <>
+                {isExportingVideo && (
+                  <div className="rounded-2xl p-3.5 bg-white dark:bg-[#181a24] border border-slate-200/70 dark:border-slate-800 space-y-2">
+                    <div className="flex items-center justify-between text-xs font-bold accent-text">
+                      <span>正在錄製動態跑分表影片...</span>
+                      <span>{Math.round(videoExportProgress * 100)}%</span>
+                    </div>
+                    <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                      <div
+                        className="h-full rounded-full accent-bg transition-all"
+                        style={{ width: `${Math.round(videoExportProgress * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
 
-            <div className="rounded-3xl p-5 bg-white dark:bg-[#181a24] border border-slate-200/70 dark:border-slate-800 space-y-3">
-              <h3 className="font-bold text-sm">圖卡顯示項目</h3>
+                <div className="flex gap-2.5">
+                  <button
+                    disabled={isExportingVideo || (raceData?.keyframes.length ?? 0) === 0}
+                    onClick={() => handleExportRaceVideo(false)}
+                    className="flex-1 py-3 rounded-2xl accent-bg text-white font-bold text-sm inline-flex items-center justify-center gap-2 disabled:opacity-45"
+                  >
+                    <Film className="w-4 h-4" /> 下載影片
+                  </button>
+                  <button
+                    disabled={isExportingVideo || (raceData?.keyframes.length ?? 0) === 0}
+                    onClick={() => handleExportRaceVideo(true)}
+                    className="flex-1 py-3 rounded-2xl bg-white dark:bg-[#181a24] border border-slate-200 dark:border-slate-700 font-bold text-sm inline-flex items-center justify-center gap-2 disabled:opacity-45"
+                  >
+                    <Share2 className="w-4 h-4" /> 分享影片
+                  </button>
+                </div>
 
-              {template === 'ranking' && totalMemberCount > 0 && (
-                <div className="space-y-2.5 pb-2 border-b border-slate-100 dark:border-slate-800">
-                  <label className="flex items-center justify-between py-1 cursor-pointer text-sm">
-                    <span>單張長圖模式（關閉則每 8 位自動分頁）</span>
-                    <input
-                      type="checkbox"
-                      checked={showAllInOneCard}
-                      onChange={(e) => setShowAllInOneCard(e.target.checked)}
-                      className="w-5 h-5 accent-pink-500"
-                    />
-                  </label>
+                <div className="rounded-3xl p-5 bg-white dark:bg-[#181a24] border border-slate-200/70 dark:border-slate-800 space-y-4">
+                  <h3 className="font-bold text-sm">動態跑分表設定</h3>
 
-                  {showAllInOneCard && (
-                    <div className="space-y-2 pt-1">
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-medium">顯示成員數量</span>
-                        <div className="inline-flex items-center gap-2">
-                          <button
-                            type="button"
-                            disabled={displayedCount <= 1}
-                            onClick={() => {
-                              const cur = effectiveMaxItems === 0 ? totalMemberCount : effectiveMaxItems;
-                              if (cur > 1) setMaxLongCardItems(cur - 1);
-                            }}
-                            className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center disabled:opacity-35"
-                          >
-                            <Minus className="w-3.5 h-3.5" />
-                          </button>
-                          <span className="text-xs font-extrabold accent-text min-w-[4.5rem] text-center">
-                            {effectiveMaxItems === 0 ? `全部 (${totalMemberCount})` : `${displayedCount} 位`}
-                          </span>
-                          <button
-                            type="button"
-                            disabled={effectiveMaxItems === 0 || displayedCount >= totalMemberCount}
-                            onClick={() => {
-                              const cur = effectiveMaxItems === 0 ? totalMemberCount : effectiveMaxItems;
-                              if (cur < totalMemberCount) {
-                                setMaxLongCardItems(cur + 1 >= totalMemberCount ? 0 : cur + 1);
-                              }
-                            }}
-                            className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center disabled:opacity-35"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {[5, 10, 15, 20]
-                          .filter((n) => n < totalMemberCount)
-                          .map((n) => (
-                            <button
-                              key={n}
-                              type="button"
-                              onClick={() => setMaxLongCardItems(n)}
-                              className={`px-2.5 py-1 rounded-xl text-xs font-bold ${
-                                effectiveMaxItems === n
-                                  ? 'accent-bg text-white'
-                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                              }`}
-                            >
-                              Top {n}
-                            </button>
-                          ))}
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-semibold text-slate-500">顯示名次數量</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[8, 10, 12, 15].map((n) => (
                         <button
+                          key={n}
                           type="button"
-                          onClick={() => setMaxLongCardItems(0)}
-                          className={`px-2.5 py-1 rounded-xl text-xs font-bold ${
-                            effectiveMaxItems === 0
+                          onClick={() => setRaceTopN(n)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold ${
+                            raceTopN === n
                               ? 'accent-bg text-white'
                               : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                           }`}
                         >
-                          全部 ({totalMemberCount})
+                          前 {n} 名
                         </button>
-                      </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-semibold text-slate-500">動畫播放速度</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          [14, '慢 (14秒)'],
+                          [10, '標準 (10秒)'],
+                          [6, '快 (6秒)'],
+                        ] as const
+                      ).map(([sec, lbl]) => (
+                        <button
+                          key={sec}
+                          type="button"
+                          onClick={() => setRaceDurationSec(sec)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold ${
+                            raceDurationSec === sec
+                              ? 'accent-bg text-white'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <label className="flex items-center justify-between py-1 cursor-pointer text-sm">
+                    <span>深色背景風格</span>
+                    <input
+                      type="checkbox"
+                      checked={darkCard}
+                      onChange={(e) => setDarkCard(e.target.checked)}
+                      className="w-5 h-5 accent-pink-500"
+                    />
+                  </label>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex gap-2.5">
+                  <button
+                    onClick={handleDownloadCard}
+                    className="flex-1 py-3 rounded-2xl accent-bg text-white font-bold text-sm inline-flex items-center justify-center gap-2"
+                  >
+                    <Download className="w-4 h-4" /> 下載高解析 PNG
+                  </button>
+                  <button
+                    onClick={handleShareCard}
+                    className="flex-1 py-3 rounded-2xl bg-white dark:bg-[#181a24] border border-slate-200 dark:border-slate-700 font-bold text-sm inline-flex items-center justify-center gap-2"
+                  >
+                    <Share2 className="w-4 h-4" /> 分享圖卡
+                  </button>
+                </div>
+
+                <div className="rounded-3xl p-5 bg-white dark:bg-[#181a24] border border-slate-200/70 dark:border-slate-800 space-y-3">
+                  <h3 className="font-bold text-sm">圖卡顯示項目</h3>
+
+                  {template === 'ranking' && totalMemberCount > 0 && (
+                    <div className="space-y-2.5 pb-2 border-b border-slate-100 dark:border-slate-800">
+                      <label className="flex items-center justify-between py-1 cursor-pointer text-sm">
+                        <span>單張長圖模式（關閉則每 8 位自動分頁）</span>
+                        <input
+                          type="checkbox"
+                          checked={showAllInOneCard}
+                          onChange={(e) => setShowAllInOneCard(e.target.checked)}
+                          className="w-5 h-5 accent-pink-500"
+                        />
+                      </label>
+
+                      {showAllInOneCard && (
+                        <div className="space-y-2 pt-1">
+                          <div className="flex items-center justify-between">
+                            <span className="text-sm font-medium">顯示成員數量</span>
+                            <div className="inline-flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={displayedCount <= 1}
+                                onClick={() => {
+                                  const cur = effectiveMaxItems === 0 ? totalMemberCount : effectiveMaxItems;
+                                  if (cur > 1) setMaxLongCardItems(cur - 1);
+                                }}
+                                className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center disabled:opacity-35"
+                              >
+                                <Minus className="w-3.5 h-3.5" />
+                              </button>
+                              <span className="text-xs font-extrabold accent-text min-w-[4.5rem] text-center">
+                                {effectiveMaxItems === 0 ? `全部 (${totalMemberCount})` : `${displayedCount} 位`}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={effectiveMaxItems === 0 || displayedCount >= totalMemberCount}
+                                onClick={() => {
+                                  const cur = effectiveMaxItems === 0 ? totalMemberCount : effectiveMaxItems;
+                                  if (cur < totalMemberCount) {
+                                    setMaxLongCardItems(cur + 1 >= totalMemberCount ? 0 : cur + 1);
+                                  }
+                                }}
+                                className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center disabled:opacity-35"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {[5, 10, 15, 20]
+                              .filter((n) => n < totalMemberCount)
+                              .map((n) => (
+                                <button
+                                  key={n}
+                                  type="button"
+                                  onClick={() => setMaxLongCardItems(n)}
+                                  className={`px-2.5 py-1 rounded-xl text-xs font-bold ${
+                                    effectiveMaxItems === n
+                                      ? 'accent-bg text-white'
+                                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                                  }`}
+                                >
+                                  Top {n}
+                                </button>
+                              ))}
+                            <button
+                              type="button"
+                              onClick={() => setMaxLongCardItems(0)}
+                              className={`px-2.5 py-1 rounded-xl text-xs font-bold ${
+                                effectiveMaxItems === 0
+                                  ? 'accent-bg text-white'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              全部 ({totalMemberCount})
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
-                </div>
-              )}
 
-              {(
-                [
-                  ['顯示團體名稱', showGroupName, setShowGroupName],
-                  ['顯示拍攝張數', showCount, setShowCount],
-                  ['顯示百分比', showPercentage, setShowPercentage],
-                  ['顯示花費金額（公開分享可隱藏）', showCost, setShowCost],
-                  ['深色背景風格', darkCard, setDarkCard],
-                ] as Array<[string, boolean, (v: boolean) => void]>
-              ).map(([lbl, checked, setter]) => (
-                <label key={lbl} className="flex items-center justify-between py-1 cursor-pointer text-sm">
-                  <span>{lbl}</span>
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={(e) => setter(e.target.checked)}
-                    className="w-5 h-5 accent-pink-500"
-                  />
-                </label>
-              ))}
-            </div>
+                  {(
+                    [
+                      ['顯示團體名稱', showGroupName, setShowGroupName],
+                      ['顯示拍攝張數', showCount, setShowCount],
+                      ['顯示百分比', showPercentage, setShowPercentage],
+                      ['顯示花費金額（公開分享可隱藏）', showCost, setShowCost],
+                      ['深色背景風格', darkCard, setDarkCard],
+                    ] as Array<[string, boolean, (v: boolean) => void]>
+                  ).map(([lbl, checked, setter]) => (
+                    <label key={lbl} className="flex items-center justify-between py-1 cursor-pointer text-sm">
+                      <span>{lbl}</span>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => setter(e.target.checked)}
+                        className="w-5 h-5 accent-pink-500"
+                      />
+                    </label>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

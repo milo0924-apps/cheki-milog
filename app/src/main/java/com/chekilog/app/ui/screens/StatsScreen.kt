@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.chekilog.app.data.ChekiRecordEntity
 import com.chekilog.app.data.MemberEntity
+import com.chekilog.app.share.BarChartRaceRenderer
 import com.chekilog.app.share.ShareCardConfig
 import com.chekilog.app.share.ShareCardRenderer
 import com.chekilog.app.share.ShareCardTemplate
@@ -38,6 +39,7 @@ import com.chekilog.app.ui.ChekiUiState
 import com.chekilog.app.ui.ChekiViewModel
 import com.chekilog.app.ui.components.FormatUtils
 import com.chekilog.app.ui.components.MemberAvatar
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
@@ -710,7 +712,79 @@ fun StatsScreen(
                     )
                 }
 
-                LaunchedEffect(shareConfig) {
+                // Bar Chart Race state
+                var raceTopN by remember { mutableIntStateOf(12) }
+                var raceDurationSec by remember { mutableFloatStateOf(10f) } // 14=慢, 10=標準, 6=快
+                var raceProgress by remember { mutableFloatStateOf(1f) }
+                var racePlaying by remember { mutableStateOf(false) }
+                var isExportingVideo by remember { mutableStateOf(false) }
+                var videoExportProgress by remember { mutableFloatStateOf(0f) }
+                var racePreviewBitmap by remember { mutableStateOf<Bitmap?>(null) }
+
+                val raceData = remember(
+                    template, filteredRecords, state.members, mergeSamePerson, periodMode
+                ) {
+                    if (template == ShareCardTemplate.BAR_RACE) {
+                        BarChartRaceRenderer.buildRaceData(
+                            records = filteredRecords,
+                            state = state,
+                            mergeSamePerson = mergeSamePerson,
+                            isMonthMode = periodMode == PeriodMode.MONTH
+                        )
+                    } else null
+                }
+
+                // Cache avatars when in BAR_RACE mode
+                var raceAvatars by remember { mutableStateOf<Map<String, Bitmap>>(emptyMap()) }
+                DisposableEffect(raceData) {
+                    val loaded = if (raceData != null && raceData.members.isNotEmpty()) {
+                        BarChartRaceRenderer.loadAvatarCache(raceData.members, sizePx = 72)
+                    } else emptyMap()
+                    raceAvatars = loaded
+                    onDispose {
+                        BarChartRaceRenderer.recycleAvatarCache(loaded)
+                    }
+                }
+
+                // Auto-play once when entering BAR_RACE or changing period
+                LaunchedEffect(template, raceData) {
+                    if (template == ShareCardTemplate.BAR_RACE && raceData != null && raceData.keyframes.isNotEmpty()) {
+                        raceProgress = 0f
+                        racePlaying = true
+                    } else {
+                        racePlaying = false
+                    }
+                }
+
+                // Playback animation loop (~30fps)
+                LaunchedEffect(racePlaying, raceDurationSec, template, raceData) {
+                    if (template != ShareCardTemplate.BAR_RACE || !racePlaying || raceData == null || raceData.keyframes.isEmpty()) return@LaunchedEffect
+                    if (raceProgress >= 0.999f) raceProgress = 0f
+                    val stepMs = 33L
+                    val stepProgress = stepMs / (raceDurationSec * 1000f)
+                    while (racePlaying && raceProgress < 1f) {
+                        raceProgress = (raceProgress + stepProgress).coerceAtMost(1f)
+                        delay(stepMs)
+                    }
+                    if (raceProgress >= 1f) racePlaying = false
+                }
+
+                // Render current race frame for live preview
+                LaunchedEffect(template, raceData, raceAvatars, raceProgress, raceTopN, darkCard, state.settings.themeColor) {
+                    if (template == ShareCardTemplate.BAR_RACE && raceData != null) {
+                        racePreviewBitmap = BarChartRaceRenderer.renderPreviewBitmap(
+                            data = raceData,
+                            avatars = raceAvatars,
+                            progress = raceProgress,
+                            topN = raceTopN,
+                            darkBackground = darkCard,
+                            accentTheme = state.settings.themeColor
+                        )
+                    }
+                }
+
+                LaunchedEffect(shareConfig, template) {
+                    if (template == ShareCardTemplate.BAR_RACE) return@LaunchedEffect
                     isRendering = true
                     previewBitmap = ShareCardRenderer.renderBitmap(shareConfig)
                     isRendering = false
@@ -720,10 +794,10 @@ fun StatsScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Template chips
+                    // Template chips (horizontally scrollable for 4 templates)
                     item {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ShareCardTemplate.entries.forEach { t ->
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(ShareCardTemplate.entries) { t ->
                                 FilterChip(
                                     selected = template == t,
                                     onClick = { template = t },
@@ -733,6 +807,223 @@ fun StatsScreen(
                         }
                     }
 
+                    if (template == ShareCardTemplate.BAR_RACE) {
+                        // Animated Bar Chart Race Preview Card
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                tonalElevation = 2.dp,
+                                shadowElevation = 3.dp,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(BarChartRaceRenderer.VIDEO_WIDTH.toFloat() / BarChartRaceRenderer.VIDEO_HEIGHT.toFloat()),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    racePreviewBitmap?.let { bmp ->
+                                        Image(
+                                            bitmap = bmp.asImageBitmap(),
+                                            contentDescription = "動態跑分表預覽",
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    // Subtle center play/replay overlay when paused
+                                    if (!racePlaying && !isExportingVideo && (raceData?.keyframes?.isNotEmpty() == true)) {
+                                        FilledIconButton(
+                                            onClick = {
+                                                if (raceProgress >= 0.99f) raceProgress = 0f
+                                                racePlaying = true
+                                            },
+                                            modifier = Modifier.size(58.dp),
+                                            colors = IconButtonDefaults.filledIconButtonColors(
+                                                containerColor = Color.Black.copy(alpha = 0.55f),
+                                                contentColor = Color.White
+                                            )
+                                        ) {
+                                            Icon(
+                                                imageVector = if (raceProgress >= 0.99f) Icons.Default.Replay else Icons.Default.PlayArrow,
+                                                contentDescription = "播放",
+                                                modifier = Modifier.size(32.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Playback Controls + Scrubber
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 1.dp,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    IconButton(
+                                        onClick = {
+                                            if (racePlaying) {
+                                                racePlaying = false
+                                            } else {
+                                                if (raceProgress >= 0.99f) raceProgress = 0f
+                                                racePlaying = true
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = if (racePlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                            contentDescription = if (racePlaying) "暫停" else "播放"
+                                        )
+                                    }
+                                    Slider(
+                                        value = raceProgress,
+                                        onValueChange = {
+                                            racePlaying = false
+                                            raceProgress = it
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            raceProgress = 0f
+                                            racePlaying = true
+                                        }
+                                    ) {
+                                        Icon(Icons.Default.Replay, contentDescription = "重播")
+                                    }
+                                }
+                            }
+                        }
+
+                        // Export MP4 Video Buttons
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (isExportingVideo) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        LinearProgressIndicator(
+                                            progress = { videoExportProgress.coerceIn(0f, 1f) },
+                                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
+                                        )
+                                        Text(
+                                            "正在產生高畫質 MP4 影片... ${(videoExportProgress * 100).toInt()}%",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    OutlinedButton(
+                                        enabled = !isExportingVideo && (raceData?.keyframes?.isNotEmpty() == true),
+                                        onClick = {
+                                            val rd = raceData ?: return@OutlinedButton
+                                            racePlaying = false
+                                            scope.launch {
+                                                isExportingVideo = true
+                                                videoExportProgress = 0f
+                                                runCatching {
+                                                    val mp4 = BarChartRaceRenderer.exportMp4(
+                                                        context = context,
+                                                        data = rd,
+                                                        topN = raceTopN,
+                                                        darkBackground = darkCard,
+                                                        accentTheme = state.settings.themeColor,
+                                                        durationSeconds = raceDurationSec,
+                                                        onProgress = { videoExportProgress = it }
+                                                    )
+                                                    val ok = BarChartRaceRenderer.saveVideoToGallery(context, mp4)
+                                                    viewModel.showMessage(if (ok) "已儲存動態跑分表 MP4 至相簿 (Movies/Chekmilog)" else "影片儲存失敗")
+                                                }.onFailure { err ->
+                                                    viewModel.showMessage("影片匯出失敗：${err.message}")
+                                                }
+                                                isExportingVideo = false
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f).height(48.dp),
+                                        shape = RoundedCornerShape(14.dp)
+                                    ) {
+                                        Icon(Icons.Default.VideoLibrary, contentDescription = null)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("儲存 MP4", fontWeight = FontWeight.Bold)
+                                    }
+                                    Button(
+                                        enabled = !isExportingVideo && (raceData?.keyframes?.isNotEmpty() == true),
+                                        onClick = {
+                                            val rd = raceData ?: return@Button
+                                            racePlaying = false
+                                            scope.launch {
+                                                isExportingVideo = true
+                                                videoExportProgress = 0f
+                                                runCatching {
+                                                    val mp4 = BarChartRaceRenderer.exportMp4(
+                                                        context = context,
+                                                        data = rd,
+                                                        topN = raceTopN,
+                                                        darkBackground = darkCard,
+                                                        accentTheme = state.settings.themeColor,
+                                                        durationSeconds = raceDurationSec,
+                                                        onProgress = { videoExportProgress = it }
+                                                    )
+                                                    ShareCardRenderer.shareFile(context, mp4, "video/mp4", "分享 Chekmilog 動態跑分表影片")
+                                                }.onFailure { err ->
+                                                    viewModel.showMessage("影片分享失敗：${err.message}")
+                                                }
+                                                isExportingVideo = false
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f).height(48.dp),
+                                        shape = RoundedCornerShape(14.dp)
+                                    ) {
+                                        Icon(Icons.Default.Share, contentDescription = null)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("分享影片", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+
+                        // Race Customization Options
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 1.dp,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("動態跑分表設定", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text("顯示名次數量", style = MaterialTheme.typography.labelLarge)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        listOf(8, 10, 12, 15).forEach { n ->
+                                            FilterChip(
+                                                selected = raceTopN == n,
+                                                onClick = { raceTopN = n },
+                                                label = { Text("前 $n 名") }
+                                            )
+                                        }
+                                    }
+                                    Text("動畫播放速度", style = MaterialTheme.typography.labelLarge)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        listOf(14f to "慢 (14秒)", 10f to "標準 (10秒)", 6f to "快 (6秒)").forEach { (sec, lbl) ->
+                                            FilterChip(
+                                                selected = raceDurationSec == sec,
+                                                onClick = { raceDurationSec = sec },
+                                                label = { Text(lbl) }
+                                            )
+                                        }
+                                    }
+                                    ToggleRow("深色背景風格", darkCard) { darkCard = it }
+                                }
+                            }
+                        }
+                    } else {
                     // Page navigation when multi-page
                     if (totalPages > 1) {
                         item {
@@ -952,6 +1243,7 @@ fun StatsScreen(
                                 ToggleRow("深色背景風格", darkCard) { darkCard = it }
                             }
                         }
+                    }
                     }
                 }
             }
